@@ -6,6 +6,13 @@ import type {
 
 export const ATTENDANCE_OPTIONS = ["Prídem", "Neprídem", "Neviem"] as const;
 
+// PostgREST recognises club_poll_votes as a many-to-many join between club_polls and
+// club_poll_options, so embedding options without a hint is ambiguous and the whole
+// query is rejected with PGRST201. The explicit foreign-key hint pins the one-to-many
+// relationship; without it the club view cannot load and the invite code stays hidden.
+export const CLUB_POLL_SELECT =
+  "*,options:club_poll_options!poll_id(id,poll_id,label,sort_order),votes:club_poll_votes(poll_id,option_id,voter_id)";
+
 export const ATTENDANCE_LABELS: Record<string, string> = {
   "Prídem": "Ide",
   "Neprídem": "Nejde",

@@ -40,6 +40,7 @@ import { ImportSharedActivity } from "../components/ImportSharedActivity";
 import { sharedImportData, sharedImportId } from "../utils/sharedImport";
 import {
   ATTENDANCE_OPTIONS,
+  CLUB_POLL_SELECT,
   POST_TYPES,
   attendancePollFor,
   isUpcoming,
@@ -177,16 +178,13 @@ export function ClubView({
             .maybeSingle(),
           supabase
             .from("club_polls")
-            .select(
-              "*,options:club_poll_options(id,poll_id,label,sort_order),votes:club_poll_votes(poll_id,option_id,voter_id)",
-            )
+            .select(CLUB_POLL_SELECT)
             .eq("club_id", selected)
             .order("created_at", { ascending: false })
             .limit(100),
         ]);
         check(posts.error);
         check(codes.error);
-        check(pollRows.error);
         const comments = posts.data?.length
           ? await supabase
               .from("club_notes")
@@ -203,7 +201,12 @@ export function ClubView({
         setNotes((comments.data || []) as unknown as ClubNote[]);
         setPolls((pollRows.data || []) as unknown as ClubPoll[]);
         setCode(codes.data?.code || "");
-        setError("");
+        // Ankety sú vedľajšou sekciou: ich zlyhanie nesmie zablokovať klub ani pozývací kód.
+        setError(
+          pollRows.error
+            ? communityError(new Error(pollRows.error.message))
+            : "",
+        );
         setUpdatedAt(new Date());
       } catch (e) {
         if (active) setError(communityError(e));

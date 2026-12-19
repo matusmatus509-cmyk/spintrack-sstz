@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  CLUB_POLL_SELECT,
   attendancePollFor,
   isUpcoming,
   myVote,
@@ -53,6 +54,15 @@ test("my votes and attendance poll lookup", () => {
   const newer = { ...poll, id: "new", activity_id: "t1", created_at: "2026-12-05T00:00:00Z" };
   assert.equal(attendancePollFor([older, newer], "t1").id, "new");
   assert.equal(attendancePollFor([older], "missing"), undefined);
+});
+
+test("club poll select pins the options relationship so PostgREST cannot pick the votes join table", () => {
+  // club_poll_votes links club_polls and club_poll_options, so PostgREST also reports a
+  // many-to-many path. Without the foreign-key hint the embed is ambiguous (PGRST201)
+  // and the whole club view fails to load, hiding the invite code.
+  assert.match(CLUB_POLL_SELECT, /options:club_poll_options!poll_id\(/);
+  assert.doesNotMatch(CLUB_POLL_SELECT, /options:club_poll_options\(/);
+  assert.match(CLUB_POLL_SELECT, /votes:club_poll_votes\(/);
 });
 
 test("poll options are trimmed, de-duplicated case-insensitively and blank lines dropped", () => {
