@@ -56,8 +56,8 @@ export function ImportSharedActivity({
         {busy
           ? "Pridávam…"
           : saved
-            ? "Uložené v mojom denníku"
-            : "Pridať do môjho denníka"}
+            ? "Máš v kalendári"
+            : "Pridať do kalendára"}
       </button>
       {error && (
         <small role="alert" className="community-error">
@@ -66,7 +66,7 @@ export function ImportSharedActivity({
       )}
       {imported && (
         <small role="status">
-          Pridané ako plán. Po tréningu otvor aktivitu v denníku a označ ju za
+          Pridané do kalendára ako plán. Po tréningu otvor aktivitu v denníku a označ ju za
           absolvovanú.
         </small>
       )}

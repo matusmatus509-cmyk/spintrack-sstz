@@ -11,6 +11,7 @@ import {
   Info,
 } from "lucide-react";
 import { useApp } from "../context/AppContext";
+import { ShareTournamentToClub } from "./ShareTournamentToClub";
 import "../views/RecommendedTournaments.css";
 
 interface Category {
@@ -446,6 +447,7 @@ export function RecommendedTournaments() {
                       Propozície <ExternalLink size={13} />
                     </a>
                   </div>
+                  <ShareTournamentToClub event={event} />
                 </article>
               );
             })}
