@@ -269,11 +269,13 @@ export interface TeamScheduleMatch {
   homeScore: string;
   awayScore: string;
   isPlayed: boolean;
+  isWalkover?: boolean;
   protocolUrl?: string;
 }
 
 export interface LeagueStandingsRow {
   position: number;
+  group?: number;
   clubId: string;
   clubName: string;
   played: number;
@@ -288,6 +290,7 @@ export interface LeagueData {
   slug: string;
   title: string;
   clubs: { clubId: string; clubName: string }[];
+  extraTeams?: string[];
   standings?: LeagueStandingsRow[];
   matches?: TeamScheduleMatch[];
   syncedAt?: string;

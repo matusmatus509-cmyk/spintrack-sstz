@@ -1,6 +1,6 @@
 import { SstzImportPanel } from '../components/SstzImportPanel';
 import { ImportHealth } from '../components/ImportHealth';
-import React, { useState, useEffect } from 'react';
+import React, { Fragment, useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import {
   Search,
@@ -38,6 +38,7 @@ export const SstzHubView: React.FC = () => {
   const [currClubId, setCurrClubId] = useState(selectedClubId || '');
   const [leagueData, setLeagueData] = useState<LeagueData | null>(null);
   const [isLoadingLeague, setIsLoadingLeague] = useState(false);
+  const [leagueError, setLeagueError] = useState('');
   const [activeLeagueTab, setActiveLeagueTab] = useState<'standings' | 'matches'>('standings');
 
   // Load all 126 Slovak leagues on mount
@@ -63,13 +64,22 @@ export const SstzHubView: React.FC = () => {
       });
   }, []);
 
-  // Fetch league data when currLeagueSlug changes
+  // Fetch league data when currLeagueSlug changes.
+  // An error body used to be stored as league data, which silently replaced
+  // the table with an empty league and hid the real cause from the user.
   useEffect(() => {
     if (!currLeagueSlug) return;
+    let cancelled = false;
     setIsLoadingLeague(true);
-    fetch(`/api/sstz/league/${currLeagueSlug}`)
-      .then(res => res.json())
-      .then(data => {
+    setLeagueError('');
+    (async () => {
+      try {
+        const res = await fetch(`/api/sstz/league/${encodeURIComponent(currLeagueSlug)}`, { cache: 'no-store' });
+        const data = await res.json().catch(() => null);
+        if (!res.ok) {
+          throw new Error(data?.error || `Tabuľku ligy sa nepodarilo načítať (HTTP ${res.status}).`);
+        }
+        if (cancelled) return;
         setLeagueData(data);
         if (data.clubs && data.clubs.length > 0) {
           if (!currClubId || !data.clubs.some((c: any) => c.clubId === currClubId)) {
@@ -78,12 +88,15 @@ export const SstzHubView: React.FC = () => {
         } else {
           setCurrClubId('');
         }
-        setIsLoadingLeague(false);
-      })
-      .catch(err => {
-        console.error('Error fetching league data:', err);
-        setIsLoadingLeague(false);
-      });
+      } catch (err) {
+        if (cancelled) return;
+        setLeagueData(null);
+        setLeagueError(err instanceof Error ? err.message : 'Tabuľku ligy sa nepodarilo načítať.');
+      } finally {
+        if (!cancelled) setIsLoadingLeague(false);
+      }
+    })();
+    return () => { cancelled = true; };
   }, [currLeagueSlug]);
 
   const handleImportSchedule = async (onlyClub: boolean = true) => {
@@ -477,6 +490,12 @@ export const SstzHubView: React.FC = () => {
         </div>
       </div>
 
+      {leagueError && (
+        <div role="alert" style={{ padding: '12px 16px', background: 'rgba(239, 68, 68, 0.12)', border: '1px solid rgba(239, 68, 68, 0.3)', borderRadius: 'var(--radius-md)', color: 'var(--text-main)', fontSize: '0.85rem' }}>
+          <strong>Ligu sa nepodarilo načítať.</strong> {leagueError}
+        </div>
+      )}
+
       {/* OFFICIAL LEAGUE DATA: STANDINGS & MATCHES */}
       {leagueData && (
         <div className="glass-panel" style={{ padding: '24px 20px', borderRadius: 'var(--radius-lg)' }}>
@@ -530,11 +549,20 @@ export const SstzHubView: React.FC = () => {
                     </tr>
                   </thead>
                   <tbody>
-                    {leagueData.standings.map(row => {
+                    {leagueData.standings.map((row, index) => {
                       const isSelected = row.clubId === currClubId;
+                      const startsGroup = index > 0 && row.group !== leagueData.standings?.[index - 1]?.group;
                       return (
+                        <Fragment key={row.clubId || row.clubName}>
+                        {startsGroup && (
+                          <tr>
+                            <td colSpan={8} style={{ padding: '10px 8px', fontSize: '0.72rem', fontWeight: 800, letterSpacing: '0.05em', textTransform: 'uppercase', color: 'var(--text-muted)', borderTop: '1px solid var(--border-subtle)' }}>
+                              Skupina / tabuľka {row.group}
+                            </td>
+                          </tr>
+                        )}
                         <tr
-                          key={row.clubId}
+                          key={row.clubId || row.clubName}
                           onClick={() => setCurrClubId(row.clubId)}
                           style={{
                             borderBottom: '1px solid var(--surface-tint)',
@@ -549,8 +577,8 @@ export const SstzHubView: React.FC = () => {
                             if (!isSelected) e.currentTarget.style.background = 'transparent';
                           }}
                         >
-                          <td style={{ padding: '12px 8px', fontWeight: 700, color: row.position <= 2 ? 'var(--accent-tt-green)' : 'var(--text-dim)' }}>
-                            {row.position}.
+                          <td style={{ padding: '12px 8px', fontWeight: 700, color: row.position > 0 && row.position <= 2 ? 'var(--accent-tt-green)' : 'var(--text-dim)' }}>
+                            {row.position ? `${row.position}.` : '–'}
                           </td>
                           <td style={{ padding: '12px 12px', fontWeight: 600, color: isSelected ? 'var(--accent-tt-blue)' : 'var(--text-main)' }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -569,11 +597,19 @@ export const SstzHubView: React.FC = () => {
                           <td style={{ padding: '12px 12px', textAlign: 'center', fontFamily: 'var(--font-mono)', fontSize: '0.85rem' }}>{row.score}</td>
                           <td style={{ padding: '12px 12px', textAlign: 'center', fontWeight: 800, fontSize: '0.95rem', color: 'var(--text-main)' }}>{row.points}</td>
                         </tr>
+                        </Fragment>
                       );
                     })}
                   </tbody>
                 </table>
-              ) : (
+              ) : null}
+              {!!leagueData.extraTeams?.length && (
+                <p style={{ marginTop: '12px', color: 'var(--text-muted)', fontSize: '0.8rem' }}>
+                  Ďalšie tímy v lige (SSTZ pre ne nezverejnilo riadok tabuľky):{' '}
+                  {leagueData.extraTeams.join(', ')}
+                </p>
+              )}
+              {(!leagueData.standings || leagueData.standings.length === 0) && (
                 <div style={{ padding: '20px', textAlign: 'center', color: 'var(--text-muted)' }}>
                   Zoznam klubov v tejto lige ({leagueData.clubs?.length || 0}):
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', justifyContent: 'center', marginTop: '12px' }}>
@@ -633,8 +669,18 @@ export const SstzHubView: React.FC = () => {
                         fontSize: '0.95rem',
                         fontFamily: 'var(--font-mono)'
                       }}>
-                        {m.isPlayed ? `${m.homeScore}:${m.awayScore}` : 'VS'}
+                        {m.isPlayed
+                          ? (m.homeScore !== '' && m.awayScore !== '' ? `${m.homeScore}:${m.awayScore}` : 'WO')
+                          : 'VS'}
                       </span>
+                      {m.isWalkover && (
+                        <span
+                          title="Kontumačné víťazstvo (WO) podľa zápisu SSTZ"
+                          style={{ fontSize: '0.68rem', fontWeight: 800, color: 'var(--accent-tt-amber, #f59e0b)', border: '1px solid currentColor', borderRadius: '6px', padding: '1px 5px' }}
+                        >
+                          WO
+                        </span>
+                      )}
                       <span style={{ fontWeight: 600, fontSize: '0.9rem', textAlign: 'left', flex: 1 }}>{m.awayTeam}</span>
                     </div>
 

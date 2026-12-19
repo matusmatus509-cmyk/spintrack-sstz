@@ -1014,7 +1014,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; storageKey?: str
       const res = await fetch(url, { signal, cache: 'no-store' });
       if (!res.ok) {
         const failure = await res.json().catch(() => null);
-        throw new Error(`Chyba pri sťahovaní rozpisu (HTTP ${res.status}). ${failure?.error || ''}`);
+        throw new Error(failure?.error || `Rozpis sa nepodarilo stiahnuť (HTTP ${res.status}).`);
       }
       const data = await res.json();
       if (!Array.isArray(data.matches)) throw new Error('SSTZ neposkytlo úplný rozpis. Uložené zápasy zostali zachované.');
@@ -1063,10 +1063,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode; storageKey?: str
       teamAway: scheduleMatch.awayTeam,
       opponentName: `${scheduleMatch.awayTeam} (Tímový zápas)`,
       result,
-      score,
+      // Keep SSTZ's own walkover result: the match stays a played result
+      // and is never silently dropped as "not played".
+      score: score || (scheduleMatch.homeScore && scheduleMatch.awayScore
+        ? `${scheduleMatch.homeScore}:${scheduleMatch.awayScore}`
+        : scheduleMatch.isWalkover ? 'w.o.' : ''),
       sets: [],
       racketId: activeRacketId,
-      notes: `Zaznamenaný ligový zápas: ${scheduleMatch.homeTeam} vs ${scheduleMatch.awayTeam}`,
+      isWalkover: scheduleMatch.isWalkover,
+      notes: `Zaznamenaný ligový zápas: ${scheduleMatch.homeTeam} vs ${scheduleMatch.awayTeam}${scheduleMatch.isWalkover ? ' (kontumácia / WO)' : ''}`,
       source: 'SSTZ'
     });
   };

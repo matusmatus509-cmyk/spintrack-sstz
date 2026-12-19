@@ -98,11 +98,11 @@ app.get('/api/sstz/team-schedule', async (req, res) => {
   try {
     const schedule = await getTeamSchedule(leagueSlug.toString(), clubId ? clubId.toString() : null);
     if (!schedule) {
-      return res.status(404).json({ error: 'Schedule not found' });
+      return res.status(400).json({ error: 'Missing parameter: leagueSlug' });
     }
     res.json(schedule);
   } catch (err) {
-    res.status(err.status === 404 ? 404 : err.status === 429 ? 429 : 500).json({ error: err.message });
+    res.status(err.status || 502).json({ error: err.message });
   }
 });
 
@@ -112,11 +112,11 @@ app.get('/api/sstz/league/:slug', async (req, res) => {
   try {
     const data = await getLeagueData(slug);
     if (!data) {
-      return res.status(404).json({ error: `League ${slug} not found` });
+      return res.status(400).json({ error: 'Missing parameter: slug' });
     }
     res.json(data);
   } catch (err) {
-    res.status(err.status === 404 ? 404 : err.status === 429 ? 429 : 500).json({ error: err.message });
+    res.status(err.status || 502).json({ error: err.message });
   }
 });
 
