@@ -67,3 +67,27 @@ export interface ClubActivity {
   scheduled: boolean; tagged_ids: string[]; payload: SharedActivityData; author: PlayerProfile;
 }
 export interface ClubNote { id: string; activity_id: string; author_id: string; body: string; created_at: string; author: PlayerProfile }
+
+export interface ClubPollOption { id: string; poll_id: string; label: string; sort_order: number }
+export interface ClubPollVote { poll_id: string; option_id: string; voter_id: string }
+export interface ClubPoll {
+  id: string;
+  club_id: string;
+  author_id: string;
+  activity_id: string | null;
+  question: string;
+  multiple: boolean;
+  closes_at: string | null;
+  closed_at: string | null;
+  created_at: string;
+  options: ClubPollOption[];
+  votes: ClubPollVote[];
+}
+export interface ClubMessage {
+  id: string;
+  club_id: string;
+  author_id: string;
+  body: string;
+  created_at: string;
+  author: PlayerProfile;
+}

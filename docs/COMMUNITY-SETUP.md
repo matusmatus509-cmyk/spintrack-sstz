@@ -147,3 +147,18 @@ Prehľad obsahuje čakajúce odpovede, odoslané žiadosti, zrušenie a históri
 Overenie pokrýva databázové scenáre na PGlite vrátane oddelenia cudzích klubov, neplatných pozvánok po odobratí roly alebo priateľstva, zrušenia, odmietnutia, opätovnej žiadosti a prijatia. Mobilný prehliadač s izolovanými odpoveďami API overuje zobrazenie klubov pri priateľovi, žiadosť, pozvanie, schválenie aj obnovenie členstva v rozhraní. Testy neposielajú pozvánky skutočným používateľom.
 
 Nasadenie 24. 10. 2026: migrácia je aplikovaná v produkčnom Supabase. Prešlo 100 automatických testov, kontrola TypeScriptu a produkčný build. Mobilný prehliadač overil postup žiadosti a oboch strán pozvánok s izolovaným API, vrátane obnovenia členstva a rozloženia pri šírkach 320 a 390 px. Na živej databáze prešla transakčná kontrola klubov priateľov, schválenia žiadosti, prijatia pozvánky, idempotencie a ochrany pred cudzím účtom; všetky skúšobné dáta boli vrátené cez ROLLBACK. Security Advisor nehlási nové nálezy pre túto migráciu.
+
+## Klubový hub: ankety, chat, turnaje a kalendár
+
+Migrácia `20261219120000_club_hub.sql` pridáva ankety (`club_polls`, `club_poll_options`, `club_poll_votes`) a klubový chat (`club_messages`). Spusti ju v existujúcom projekte **iba raz** v SQL Editor-e Supabase, až po predchádzajúcich migráciách. Produkčná databáza sa touto zmenou nemení, kým ju nespustíš. Pri zmene nič iné nemusíš nastavovať.
+
+Čo migrácia zavádza:
+
+- **Ankety:** ktorýkoľvek člen klubu vytvorí anketu (2 až 12 možností, voliteľne viac odpovedí, voliteľná uzávierka). Hlasy vidia všetci členovia klubu. Pri jednej odpovedi kliknutie na už zvolenú možnosť hlas zruší. Anketu uzavrie alebo odstráni autor, tréner či zakladateľ. Hlasovanie sa po uzávierke zamkne aj na serveri.
+- **Anketa o účasti:** pri tréningu alebo turnaji sa dá vytvoriť anketa **Prídem / Neprídem / Neviem** naviazaná na danú akciu. Zobrazí sa priamo pod tréningom v rozpise.
+- **Chat klubu:** správy vidia iba členovia klubu. Odstrániť môže autor správy alebo zakladateľ. Chat sa obnovuje každých 15 sekúnd.
+- **Turnaje v rozpise:** ktorýkoľvek člen môže pridať turnaj do rozpisu klubu alebo ho poslať z prehľadu turnajov SSTZ. Tréningy a podujatia môže pridávať iba tréner alebo zakladateľ.
+- **Tréneri:** zakladateľ prepína rolu trénera jedným tlačidlom v sekcii **Členovia**.
+- **Kalendár:** nadchádzajúce tréningy a turnaje klubu sa dajú pridať do kalendára jedným kliknutím (všetky naraz, alebo každý jednotlivo). Ide o plány; absolvovanie a výsledok si hráč označí sám.
+
+Overenie: `tests/clubHub.test.mjs` skúša oprávnenia na PGlite (vlastník, tréner, hráč, cudzí účet, odstránený člen) a `tests/clubHub.helpers.test.mjs` pokrýva pomocné funkcie. Vizuálna kontrola v prehliadači v tomto prostredí nebola možná; pred nasadením ju prejdi na mobile aj na počítači.
