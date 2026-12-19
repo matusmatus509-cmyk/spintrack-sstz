@@ -142,12 +142,21 @@ function parseScore(html) {
   const score = htmlText(match[2]).replace(/\s*:\s*/g, ':');
   // SSTZ appends adjudication labels to official scores (e.g. "3:0 wo.").
   // Keep that notation; a walkover does not establish any played set points.
-  const status = /\b(?:w\s*[./]?\s*o|walk[ -]?over|scr|ret|kontum(?:ácia|acia)?)\.?(?=\s|[()]|$)/gi;
+  const status = /(?<![A-Za-z])(?:w\s*[./]?\s*o|walk[ -]?over|scr|ret|kontum(?:ácia|acia)?)\.?(?=\s|[()]|$)/gi;
   const symbolicWalkover = /^(?:w(?:\.?o)?\.?:0|0:w(?:\.?o)?\.?)$/i.test(score);
   const isWalkover = status.test(score) || symbolicWalkover;
   status.lastIndex = 0;
-  const numericScore = score.replace(status, '').replace(/[()]/g, '').trim();
-  if (!/^\d+:\d+$/.test(numericScore) && !(isWalkover && !numericScore) && !symbolicWalkover) {
+  // Official records keep the partial result of an adjudicated match in
+  // parentheses: "3:0 wo (3:1)", "3:1 wo (3:1)", "0:3 wo (0:3)", or the
+  // compact "3 (0):0 wo". The bracket never describes played set points.
+  const withoutStatus = score.replace(status, ' ');
+  // A stray letter O is a common typo for zero inside a score ("3 (0):O wo").
+  const normalized = withoutStatus.replace(/(?<![A-Za-z])o(?![A-Za-z])/gi, '0');
+  const groups = [...normalized.matchAll(/\(([^)]*)\)/g)].map(group => group[1].trim());
+  const withoutGroups = normalized.replace(/\([^)]*\)/g, ' ');
+  const numericScore = withoutGroups.replace(/\s*:\s*/g, ':').replace(/\s+/g, ' ').trim();
+  const validGroups = groups.every(group => group === '' || /^[+-]?\d+(?::[+-]?\d+)?$/.test(group));
+  if (!validGroups || (!/^\d+:\d+$/.test(numericScore) && !(isWalkover && !numericScore) && !symbolicWalkover)) {
     throw new Error(`SSTZ vrátilo neznámy výsledok turnaja: ${score || 'prázdny'}.`);
   }
   return { score, result: match[1].toLowerCase() === 'text-success' ? 'WIN' : 'LOSS', isWalkover };

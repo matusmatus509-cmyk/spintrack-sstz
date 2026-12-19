@@ -28,8 +28,34 @@ test('imports official WO and retirement notation without inventing set points',
   assert.equal(regular.isWalkover, false);
 });
 
+test('imports official adjudicated notation with a parenthesised partial result', () => {
+  // Rozpis SSTZ: pri odstúpení sa k výsledku doplní zátvorkový podvýsledok,
+  // napr. "3:0 wo (3:1)", "3:1 wo (3:1)", "0:3 wo (0:3)" alebo "3 (0):0 wo".
+  const cases = [
+    ['3:0 wo (3:1)', 'success', true],
+    ['3:1 wo (3:1)', 'success', true],
+    ['0:3 wo (1:3)', 'danger', true],
+    ['3:0 wo (3:0)', 'success', true],
+    ['0:3 wo (0:3)', 'danger', true],
+    ['3:0wo (3:0)', 'success', true],
+    ['0:3wo (0:3)', 'danger', true],
+    ['3:0 (0:0) wo', 'success', true],
+    ['3 (0):0 wo', 'success', true],
+    ['3 (0):O wo', 'success', true],
+    ['3 (0):0', 'success', false]
+  ];
+  for (const [score, outcome, walkover] of cases) {
+    const [match] = parseTournamentPage(heading + card(score, outcome), '42');
+    assert.equal(match.score, score.replace(/\s*:\s*/g, ':'), score);
+    assert.equal(match.result, outcome === 'success' ? 'WIN' : 'LOSS', score);
+    assert.equal(match.isWalkover, walkover, score);
+    assert.deepEqual(match.sets, [], score);
+    assert.equal(match.totalPointsWon, undefined, score);
+  }
+});
+
 test('an unknown or empty result still prevents a falsely complete import', () => {
-  for (const score of ['', '3:0 pending', '?', 'wo 3:?']) {
+  for (const score of ['', '3:0 pending', '?', 'wo 3:?', '3:0 (pending)', '3 (x):0 wo', '3:0 (1:2) extra']) {
     assert.throws(() => parseTournamentPage(heading + card(score), '42'), /výsledok/);
   }
 });
