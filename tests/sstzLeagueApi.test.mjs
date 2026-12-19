@@ -78,12 +78,14 @@ test('league API keeps every team including promotion/relegation rows and return
     'Klub bez odkazu a poradia',
   ]);
   assert.deepEqual(league.body.standings.map(row => row.points), [10, 9, 4, 3]);
-  assert.deepEqual(league.body.clubs.map(club => club.clubId), ['901', '902', '903']);
-  assert.deepEqual(league.body.extraTeams, ['Klub bez odkazu a poradia', 'Klub zo skupiny o zostup']);
+  assert.deepEqual(league.body.clubs.map(club => club.clubId), ['901', '902', '903', '904']);
+  assert.deepEqual(league.body.extraTeams, ['Klub bez odkazu a poradia']);
   const walkover = league.body.matches.find(match => match.id === '7002');
   assert.equal(walkover.isWalkover, true);
   assert.equal(walkover.isPlayed, true);
   assert.equal(walkover.homeScore, 'w.o.');
+  assert.equal(walkover.awayTeam, 'Klub zo skupiny o zostup');
+  assert.equal(walkover.awayClubId, '904');
 
   // An outage must not be reported as a missing league.
   const offline = await get(server, '/api/sstz/league/offline-league');

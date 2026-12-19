@@ -710,16 +710,96 @@ export async function getPlayerProfile(playerId, options = {}) {
 
 const stripMarkup = value => String(value ?? '')
   .replace(/<[^>]*>/g, ' ')
-  .replace(/&nbsp;|&#160;/g, ' ')
-  .replace(/&amp;/g, '&')
+  .replace(/&nbsp;|&#160;/gi, ' ')
+  .replace(/&amp;/gi, '&')
+  .replace(/&quot;/gi, '"')
+  .replace(/&#39;|&apos;/gi, "'")
   .replace(/\s+/g, ' ')
   .trim();
+
+const classNames = attributes => {
+  const match = String(attributes || '').match(/(?:^|\s)class\s*=\s*(["'])([\s\S]*?)\1/i);
+  return match ? match[2].split(/\s+/).filter(Boolean) : [];
+};
+
+// Find an element by a complete class token. A substring match is not enough:
+// mtchr__away__score must never be mistaken for the mtchr__away team link.
+const readElement = (html, match) => {
+  const tagName = match[1];
+  const contentStart = match.index + match[0].length;
+  const tags = new RegExp(`<\\/?${tagName}\\b[^>]*>`, 'gi');
+  tags.lastIndex = contentStart;
+  let depth = 1;
+  let token;
+  while ((token = tags.exec(html))) {
+    if (/^<\//.test(token[0])) depth -= 1;
+    else if (!/\/>$/.test(token[0])) depth += 1;
+    if (depth === 0) {
+      return {
+        attrs: match[2],
+        content: html.slice(contentStart, token.index),
+        start: match.index,
+        end: tags.lastIndex
+      };
+    }
+  }
+  return null;
+};
+
+const findClassElements = (html, className) => {
+  const elements = [];
+  const tags = /<([a-z][a-z0-9]*)\b([^>]*)>/gi;
+  for (const match of String(html || '').matchAll(tags)) {
+    if (!classNames(match[2]).includes(className)) continue;
+    const element = readElement(String(html || ''), match);
+    if (element) elements.push(element);
+  }
+  return elements;
+};
+
+const findClassElement = (html, className) => findClassElements(html, className)[0] || null;
+const readClassText = (html, className) => {
+  const element = findClassElement(html, className);
+  return element ? stripMarkup(element.content) : '';
+};
+const hasClass = (html, className) => {
+  for (const match of String(html || '').matchAll(/<([a-z][a-z0-9]*)\b([^>]*)>/gi)) {
+    if (classNames(match[2]).includes(className)) return true;
+  }
+  return false;
+};
+const removeClassElements = (html, className) => {
+  let result = String(html || '');
+  let element;
+  while ((element = findClassElement(result, className))) {
+    result = `${result.slice(0, element.start)} ${result.slice(element.end)}`;
+  }
+  return result;
+};
 
 const teamKey = value => stripMarkup(value)
   .normalize('NFD')
   .replace(/\p{Diacritic}/gu, '')
   .toLocaleLowerCase('sk')
   .trim();
+
+// SSTZ puts a club link around the team name, while score links point to /zapas/.
+// Prefer the club link; for unlinked teams remove the score and WO decorations.
+const teamNameFromHtml = html => {
+  const source = String(html || '');
+  const links = [...source.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)];
+  const clubLink = links.find(match => /club_id=\d+|rozpis-muzstva/i.test(match[1]));
+  if (clubLink) {
+    const name = stripMarkup(clubLink[2]);
+    if (name) return name;
+  }
+  const withoutScores = source.replace(/<a\b([^>]*)>[\s\S]*?<\/a>/gi, (whole, attrs) =>
+    /\/zapas\/|class\s*=\s*["'][^"']*(?:mtchr__(?:home|away)__score|mgr1__score__(?:home|away))/i.test(attrs)
+      ? ' '
+      : whole
+  );
+  return stripMarkup(removeClassElements(withoutScores, 'mtchrwo'));
+};
 
 /**
  * Walkover / kontumácia notation that SSTZ publishes in league scores.
@@ -744,50 +824,80 @@ function sstzFetchFailure(status, what) {
   return error;
 }
 
+const UNKNOWN_TEAM = 'SSTZ neuvádza tím';
+const validTeam = name => Boolean(name && name !== UNKNOWN_TEAM);
+const matchQuality = match => (validTeam(match.homeTeam) ? 2 : 0)
+  + (validTeam(match.awayTeam) ? 2 : 0)
+  + (match.homeScore ? 1 : 0)
+  + (match.awayScore ? 1 : 0);
+
+const mergeScheduleMatch = (previous, candidate) => {
+  if (!previous) return candidate;
+  const preferred = matchQuality(candidate) > matchQuality(previous) ? candidate : previous;
+  const other = preferred === candidate ? previous : candidate;
+  return {
+    ...preferred,
+    round: preferred.round || other.round,
+    dateTime: preferred.dateTime || other.dateTime,
+    homeTeam: validTeam(preferred.homeTeam) ? preferred.homeTeam : other.homeTeam,
+    awayTeam: validTeam(preferred.awayTeam) ? preferred.awayTeam : other.awayTeam,
+    homeScore: preferred.homeScore || other.homeScore,
+    awayScore: preferred.awayScore || other.awayScore,
+    homeClubId: preferred.homeClubId || other.homeClubId,
+    awayClubId: preferred.awayClubId || other.awayClubId,
+    isPlayed: preferred.isPlayed || other.isPlayed,
+    isWalkover: preferred.isWalkover || other.isWalkover,
+    protocolUrl: preferred.protocolUrl || other.protocolUrl
+  };
+};
+
 /**
  * Parse the league fixture list (rozpis / rozpis-muzstva) into matches.
- * Kept tolerant on purpose: a team published without a profile link (common in
- * promotion/relegation groups) must still produce its match instead of being
- * dropped, and a walkover keeps SSTZ's own score text while being flagged.
+ * SSTZ publishes both desktop and mobile markup with the same match id. Keep
+ * the most complete representation and never confuse a score class with a team.
  */
 export function parseScheduleMatches(html) {
-  const matches = [];
-  const seenMatches = new Set();
-  const blocks = String(html || '').split(/data-match_id="(\d+)"/i);
+  const matches = new Map();
+  const source = String(html || '');
+  // Include the opening tag: its class (mtchr__wo / mgr1__wo) is the
+  // authoritative walkover marker on the current SSTZ pages.
+  const blocks = [...source.matchAll(/<([a-z][a-z0-9]*)\b([^>]*\bdata-match_id=["'](\d+)["'][^>]*)>/gi)];
 
-  for (let i = 1; i < blocks.length; i += 2) {
-    const matchId = blocks[i];
-    if (seenMatches.has(matchId)) continue;
-    const chunk = blocks[i + 1].substring(0, 3000);
+  for (let i = 0; i < blocks.length; i += 1) {
+    const matchId = blocks[i][3];
+    const blockElement = readElement(source, blocks[i]);
+    const chunk = blockElement
+      ? source.slice(blockElement.start, blockElement.end)
+      : source.slice(blocks[i].index, blocks[i + 1]?.index ?? source.length);
 
-    const roundMatch = chunk.match(/class="(?:mtchr__num|mgr1__num)">(\d+)\.<\/span>|class="(?:mtchr__num|mgr1__num)">(\d+)\.<\/div>/i);
-    const roundNum = roundMatch ? (roundMatch[1] || roundMatch[2]) : '';
-
-    const dateMatch = chunk.match(/class="(?:mtchr__round__date|mgr1__date)">([^<]+)<\/span>/i) ||
-                      chunk.match(/(\d{1,2}\.\d{1,2}\.\d{4}\s+\d{1,2}:\d{2})/);
-    const dateTime = dateMatch ? dateMatch[1].trim() : '';
+    const roundText = readClassText(chunk, 'mtchr__num') || readClassText(chunk, 'mgr1__num');
+    const roundNum = roundText.match(/\d+/)?.[0] || '';
+    const dateTime = readClassText(chunk, 'mtchr__round__date')
+      || readClassText(chunk, 'mgr1__date')
+      || chunk.match(/(\d{1,2}\.\d{1,2}\.\d{4}\s+\d{1,2}:\d{2})/)?.[1]
+      || '';
 
     const readTeam = side => {
-      for (const pattern of [
-        new RegExp(`class="[^"]*(?:mtchr__${side}|mgr1__team__${side})[^"]*"[^>]*>([\\s\\S]*?)<\\/a>`, 'i'),
-        new RegExp(`class="[^"]*(?:mtchr__${side}|mgr1__team__${side})[^"]*"[^>]*>([\\s\\S]*?)<\\/(?:div|span|strong)>`, 'i')
-      ]) {
-        const name = stripMarkup(chunk.match(pattern)?.[1] || '');
-        if (name) return name;
+      for (const className of [`mtchr__${side}`, `mgr1__team__${side}`]) {
+        const element = findClassElement(chunk, className);
+        if (!element) continue;
+        const name = teamNameFromHtml(element.content);
+        if (!name) continue;
+        const clubId = `${element.attrs} ${element.content}`.match(/club_id=["']?(\d+)/i)?.[1] || '';
+        return { name, clubId };
       }
-      return '';
+      return { name: '', clubId: '' };
     };
 
-    const homeTeam = readTeam('home');
-    const awayTeam = readTeam('away');
-    if (!homeTeam && !awayTeam) continue;
+    const home = readTeam('home');
+    const away = readTeam('away');
+    if (!home.name && !away.name) continue;
 
     const readScore = side => {
-      for (const pattern of [
-        new RegExp(`class="[^"]*(?:mtchr__${side}__score|mgr1__score__${side})"[^>]*>([\\s\\S]*?)<\\/(?:a|div|span)>`, 'i'),
-        new RegExp(`class="[^"]*(?:mtchr__${side}__score|mgr1__score__${side})"[^>]*>([^<]+)<`, 'i')
-      ]) {
-        const value = stripMarkup(chunk.match(pattern)?.[1] || '');
+      for (const className of [`mtchr__${side}__score`, `mgr1__score__${side}`]) {
+        const element = findClassElement(chunk, className);
+        if (!element) continue;
+        const value = stripMarkup(element.content);
         if (value) return value;
       }
       return '';
@@ -795,49 +905,73 @@ export function parseScheduleMatches(html) {
 
     const homeScore = readScore('home');
     const awayScore = readScore('away');
-    const isWalkover = /class="[^"]*(?:is-wo|is__wo|walkover)/i.test(chunk) ||
-      isWalkoverNotation(homeScore) || isWalkoverNotation(awayScore) ||
-      // SSTZ also splits the symbolic 0:w score into two cells (0 and w).
-      /^w$/i.test(homeScore) || /^w$/i.test(awayScore) ||
-      isWalkoverNotation(stripMarkup(chunk.match(/class="[^"]*(?:mtchr__score|mgr1__score)[^"]*"[^>]*>([\s\S]*?)<\/(?:div|span)>/i)?.[1] || ''));
-    // A walkover is a decided result even when SSTZ publishes no set score.
+    // The parent match class is authoritative. SSTZ also renders a hidden
+    // mtchrwo label in ordinary matches, so its text alone is not a WO signal.
+    const hasWalkoverClass = ['mtchr__wo', 'mgr1__wo', 'is-wo', 'is__wo', 'walkover', 'wo']
+      .some(className => hasClass(chunk, className));
+    const combinedScore = findClassElement(chunk, 'mtchr__score')
+      || findClassElement(chunk, 'mgr1__score');
+    const isWalkover = hasWalkoverClass
+      || isWalkoverNotation(homeScore)
+      || isWalkoverNotation(awayScore)
+      || /^w$/i.test(homeScore)
+      || /^w$/i.test(awayScore)
+      || (combinedScore ? isWalkoverNotation(stripMarkup(combinedScore.content)) : false);
     const isPlayed = isWalkover || (homeScore !== '' && awayScore !== '' && (homeScore !== '0' || awayScore !== '0'));
 
-    seenMatches.add(matchId);
-    matches.push({
+    const candidate = {
       id: matchId,
       round: roundNum ? `${roundNum}. kolo` : '',
       dateTime,
-      homeTeam: homeTeam || 'SSTZ neuvádza tím',
-      awayTeam: awayTeam || 'SSTZ neuvádza tím',
+      homeTeam: home.name || UNKNOWN_TEAM,
+      awayTeam: away.name || UNKNOWN_TEAM,
+      homeClubId: home.clubId,
+      awayClubId: away.clubId,
       homeScore,
       awayScore,
       isPlayed,
       isWalkover,
       protocolUrl: `${BASE_URL}/zapas/${matchId}`
-    });
+    };
+    matches.set(matchId, mergeScheduleMatch(matches.get(matchId), candidate));
   }
 
-  return matches;
+  return [...matches.values()];
 }
 
 /**
  * Parse the league table (tabulka). Every published team row is kept, even when
  * SSTZ renders the position, the points or the club link differently for
  * promotion/relegation teams (badges, legend icons, missing profile link).
- * Previously such a row silently disappeared from the table and from the club
- * list, and the strict numeric cells turned its points into 0.
  */
 export function parseLeagueTable(html) {
   const source = String(html || '');
-  const chunks = [...source.matchAll(/<div class="card__table table-row-animate[^"]*">([\s\S]*?)(?=<div class="card__table table-row-animate|<\/main>|<footer|$)/gi)].map(m => m[1]);
-  if (!chunks.length) {
-    for (const match of source.matchAll(/<div class="card__table(?:\s[^"]*)?">([\s\S]*?)(?=<div class="card__table(?:\s[^"]*)?">|<\/main>|<footer|$)/gi)) chunks.push(match[1]);
-  }
+  // Class order and modifier classes vary on SSTZ (card__table__up/down).
+  // Some promotion/relegation rows do not have table-row-animate at all.
+  const isLeagueRow = element => {
+    const chunk = element.content;
+    if (/club_id=["']?\d+/i.test(chunk)
+      || findClassElement(chunk, 'card__table__team__title')
+      || /\d/.test(readClassText(chunk, 'card__table__pos'))) return true;
+    const team = findClassElement(chunk, 'card__table__team');
+    if (!team) return false;
+    const label = stripMarkup(removeClassElements(team.content, 'card__table__legend'));
+    return Boolean(label && !/^(?:Mužstvo|Team)$/i.test(label));
+  };
+  const animatedRows = findClassElements(source, 'table-row-animate')
+    .filter(element => !findClassElement(element.content, 'table-row-animate'))
+    .filter(isLeagueRow);
+  const tableRows = findClassElements(source, 'card__table')
+    .filter(element => !findClassElement(element.content, 'card__table')
+      && !findClassElement(element.content, 'table-row-animate'))
+    .filter(isLeagueRow);
+  // An element can have both classes; keep it only once, in published order.
+  const rowElements = [...animatedRows, ...tableRows]
+    .filter((element, index, all) => all.findIndex(other => other.start === element.start) === index)
+    .sort((a, b) => a.start - b.start);
+  const chunks = rowElements.map(element => element.content);
 
-  const readField = (chunk, name) => stripMarkup(
-    chunk.match(new RegExp(`class="[^"]*card__table__${name}[^"]*"[^>]*>([\\s\\S]*?)<\\/(?:div|span)>`, 'i'))?.[1] || ''
-  );
+  const readField = (chunk, name) => readClassText(chunk, `card__table__${name}`);
   const readNumber = (chunk, name) => {
     const value = readField(chunk, name).match(/\d+/);
     return value ? Number(value[0]) : 0;
@@ -845,23 +979,21 @@ export function parseLeagueTable(html) {
 
   const rows = [];
   const byTeam = new Map();
-  // A league page can publish more than one table (regular season plus a
-  // promotion/relegation group, or an overall table plus a play-off group).
-  // Positions restart inside a new table; keep that structure instead of
-  // interleaving numbered rows of unrelated groups.
   let group = 1;
   let lastPosition = 0;
   for (const chunk of chunks) {
     const positionText = readField(chunk, 'pos');
-    const clubId = chunk.match(/club_id=(\d+)/)?.[1] || '';
-    const clubName = stripMarkup(
-      chunk.match(/class="[^"]*card__table__team__title[^"]*"[^>]*>([\s\S]*?)<\/span>/i)?.[1] ||
-      chunk.match(/class="[^"]*card__table__team[^"]*"[^>]*>([\s\S]*?)<\/div>/i)?.[1] || ''
-    );
+    const clubId = chunk.match(/club_id=["']?(\d+)/i)?.[1] || '';
+    const title = findClassElement(chunk, 'card__table__team__title');
+    let clubName = title ? stripMarkup(title.content) : '';
+    if (!clubName) {
+      const team = findClassElement(chunk, 'card__table__team');
+      clubName = teamNameFromHtml(team ? removeClassElements(team.content, 'card__table__legend') : chunk);
+    }
     if (!clubId && !clubName) continue;
 
     const position = Number(positionText.match(/\d+/)?.[0] || 0);
-    if (position > 0 && lastPosition > 0 && position <= lastPosition) group++;
+    if (position > 0 && lastPosition > 0 && position <= lastPosition) group += 1;
     if (position > 0) lastPosition = position;
 
     const row = {
@@ -877,9 +1009,8 @@ export function parseLeagueTable(html) {
       points: readNumber(chunk, 'points')
     };
 
-    // The same team can be published in the overall table and again in a
-    // promotion/relegation group. Keep one authoritative row instead of
-    // dropping the later one through a plain club-id dedupe.
+    // The same club can occur in the overall table and in a play-off group.
+    // Keep one selectable club, but retain the most complete published row.
     const key = clubId ? `id:${clubId}` : `name:${teamKey(clubName)}`;
     const previous = byTeam.get(key);
     if (!previous) {
@@ -887,53 +1018,68 @@ export function parseLeagueTable(html) {
       rows.push(key);
       continue;
     }
-    if (row.played > previous.played && row.position) {
-      byTeam.set(key, row);
-    }
+    if (row.played > previous.played && row.position) byTeam.set(key, row);
   }
 
-  // Published order (group by group, position by position) is authoritative.
-  const standings = rows.map(key => byTeam.get(key));
+  return { standings: rows.map(key => byTeam.get(key)) };
+}
 
-  return { standings };
+/** Extract club links even when SSTZ wraps the name in a span or other markup. */
+export function collectLeagueClubLinks(html) {
+  const clubs = [];
+  for (const match of String(html || '').matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
+    const clubId = match[1].match(/club_id=["']?(\d+)/i)?.[1] || '';
+    const clubName = stripMarkup(match[2]);
+    if (clubId && clubName) clubs.push({ clubId, clubName });
+  }
+  return clubs;
 }
 
 /**
- * Merge every published team into the league's team lists. Teams without a club
- * id stay visible as `extraTeams` (they cannot be selected for a schedule
- * import), and teams from the fixture list fill gaps of a partial table.
+ * Merge table, profile links and fixture teams into one selectable list.
+ * Teams without a club id remain visible as extraTeams instead of disappearing.
  */
 export function collectLeagueTeams({ standings = [], linkClubs = [], scheduleTeams = [] } = {}) {
   const clubs = [];
   const extraTeams = [];
-  const seenIds = new Set();
-  const seenNames = new Set();
+  const clubById = new Map();
+  const extraByName = new Map();
 
+  const addExtra = clubName => {
+    const name = stripMarkup(clubName);
+    const key = teamKey(name);
+    if (!name || name === UNKNOWN_TEAM || !key || extraByName.has(key)) return;
+    extraByName.set(key, name);
+    extraTeams.push(name);
+  };
   const add = (clubId, clubName) => {
     const name = stripMarkup(clubName);
-    if (!name && !clubId) return;
-    const key = teamKey(name);
-    if (clubId) {
-      if (seenIds.has(clubId)) return;
-      seenIds.add(clubId);
-      if (key) seenNames.add(key);
-      clubs.push({ clubId, clubName: name || `Klub ${clubId}` });
+    if (!clubId) {
+      addExtra(name);
       return;
     }
-    if (key && seenNames.has(key)) return;
-    if (key) seenNames.add(key);
-    if (name) extraTeams.push(name);
+    const id = String(clubId);
+    const existing = clubById.get(id);
+    if (existing) {
+      if (name && /^Klub \d+$/.test(existing.clubName)) existing.clubName = name;
+      return;
+    }
+    const club = { clubId: id, clubName: name || `Klub ${id}` };
+    clubById.set(id, club);
+    clubs.push(club);
   };
 
   for (const row of standings) add(row.clubId, row.clubName);
   for (const club of linkClubs) add(club.clubId, club.clubName);
-  for (const name of scheduleTeams) {
-    const cleaned = stripMarkup(name);
-    if (!cleaned || cleaned === 'SSTZ neuvádza tím') continue;
-    add('', cleaned);
+  for (const team of scheduleTeams) {
+    if (typeof team === 'string') add('', team);
+    else add(team.clubId || '', team.clubName || team.name || '');
   }
 
-  return { clubs, extraTeams };
+  // A club link can appear after an unlinked table/fixture row. In that case
+  // the club is authoritative and the duplicate extra-team label is removed.
+  const clubNames = new Set(clubs.map(club => teamKey(club.clubName)).filter(Boolean));
+  return { clubs, extraTeams: extraTeams.filter(name => !clubNames.has(teamKey(name))) };
 }
 
 /**
@@ -1005,8 +1151,7 @@ export async function getLeagueData(leagueSlug) {
   const { standings } = parseLeagueTable(html);
 
   // Profile links for teams published without their own table row.
-  const linkClubs = [...html.matchAll(/club_id=(\d+)"[^>]*>\s*([^<]{2,})<\/a>/gi)]
-    .map(m => ({ clubId: m[1], clubName: stripMarkup(m[2]) }));
+  const linkClubs = collectLeagueClubLinks(html);
 
   let matches = [];
   try {
@@ -1021,7 +1166,10 @@ export async function getLeagueData(leagueSlug) {
   const { clubs, extraTeams } = collectLeagueTeams({
     standings,
     linkClubs,
-    scheduleTeams: matches.flatMap(m => [m.homeTeam, m.awayTeam])
+    scheduleTeams: matches.flatMap(m => [
+      { clubId: m.homeClubId, clubName: m.homeTeam },
+      { clubId: m.awayClubId, clubName: m.awayTeam }
+    ])
   });
 
   const data = {

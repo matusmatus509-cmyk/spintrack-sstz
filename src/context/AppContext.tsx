@@ -1064,10 +1064,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode; storageKey?: str
       opponentName: `${scheduleMatch.awayTeam} (Tímový zápas)`,
       result,
       // Keep SSTZ's own walkover result: the match stays a played result
-      // and is never silently dropped as "not played".
-      score: score || (scheduleMatch.homeScore && scheduleMatch.awayScore
-        ? `${scheduleMatch.homeScore}:${scheduleMatch.awayScore}`
-        : scheduleMatch.isWalkover ? 'w.o.' : ''),
+      // and is never silently dropped or replaced by a fabricated set score.
+      score: scheduleMatch.isWalkover
+        ? (scheduleMatch.homeScore !== '' && scheduleMatch.awayScore !== ''
+            ? `${scheduleMatch.homeScore}:${scheduleMatch.awayScore}`
+            : 'w.o.')
+        : score || (scheduleMatch.homeScore !== '' && scheduleMatch.awayScore !== ''
+            ? `${scheduleMatch.homeScore}:${scheduleMatch.awayScore}`
+            : ''),
       sets: [],
       racketId: activeRacketId,
       isWalkover: scheduleMatch.isWalkover,

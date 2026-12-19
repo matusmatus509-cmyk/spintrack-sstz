@@ -266,6 +266,8 @@ export interface TeamScheduleMatch {
   dateTime: string;
   homeTeam: string;
   awayTeam: string;
+  homeClubId?: string;
+  awayClubId?: string;
   homeScore: string;
   awayScore: string;
   isPlayed: boolean;

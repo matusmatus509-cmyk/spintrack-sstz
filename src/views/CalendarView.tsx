@@ -52,7 +52,7 @@ export const CalendarView: React.FC = () => {
       id: `fixture-${match.id}`, date: normalizeDiaryDate(match.dateTime), category: 'liga' as const,
       title: `${match.homeTeam} – ${match.awayTeam}`,
       time: match.dateTime.match(/(\d{1,2}:\d{2})/)?.[1],
-      detail: `${match.round}${match.isPlayed ? ` · ${match.homeScore}:${match.awayScore}` : ''}`,
+      detail: `${match.round}${match.isPlayed ? ` · ${match.homeScore !== '' && match.awayScore !== '' ? `${match.homeScore}:${match.awayScore}` : 'WO'}` : ''}`,
       planned: !match.isPlayed, actionLabel: 'Zapísať výsledok',
     })),
     ...account.calendar.filter(entry => !activities.some(activity => activity.id === sharedImportId('community', entry.source_activity_id || ''))).map(entry => ({
@@ -96,6 +96,9 @@ export const CalendarView: React.FC = () => {
 
   const handleOpenLogModal = (match: TeamScheduleMatch) => {
     setSelectedMatch(match);
+    setMatchScore(match.homeScore !== '' && match.awayScore !== ''
+      ? `${match.homeScore}:${match.awayScore}`
+      : match.isWalkover ? 'w.o.' : '3:1');
     setShowLogModal(true);
   };
 

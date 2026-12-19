@@ -20,8 +20,9 @@ const row = ({
   positionExtra = '',
   pointsCell = null,
   link = true,
+  className = 'card__table table-row-animate',
 } = {}) => `
-<div class="card__table table-row-animate">
+<div class="${className}">
   <div class="card__table__pos">${position}${positionExtra}</div>
   ${link
     ? `<a href="/liga/test/rozpis-muzstva?club_id=${clubId}"><span class="card__table__team__title">${name}</span></a>`
@@ -162,6 +163,49 @@ test('fixture list parses walkovers as decided results and keeps teams published
   assert.equal(unlinked.isPlayed, false);
   assert.equal(upcoming.isPlayed, false);
   assert.equal(upcoming.protocolUrl, 'https://www.stolnytenis.info/zapas/1005');
+});
+
+test('league table keeps rows whose modifier classes are not in the default order', () => {
+  const html = table(
+    row({position: '1.', clubId: '71', name: 'Prvý klub', className: 'card__table card__table__up table-row-animate'}),
+    row({position: '2.', clubId: '72', name: 'Stredný klub'}),
+    row({position: '3.', clubId: '73', name: 'Posledný klub', className: 'card__table card__table__down'}),
+  );
+  const {standings} = parseLeagueTable(html);
+  assert.deepEqual(standings.map(row => row.clubName), ['Prvý klub', 'Stredný klub', 'Posledný klub']);
+  assert.deepEqual(standings.map(row => row.position), [1, 2, 3]);
+});
+
+test('current SSTZ fixture markup keeps team names and recognises the parent WO class', () => {
+  const html = `
+    <div class="mtchr row text-desc mtchr__win mtchr__wo" data-match_id="164135">
+      <div class="mtchr__num">1.</div>
+      <span class="mtchr__round__date">20.9.2026 10:00 (Ned)</span>
+      <a class="mtchr__home" href="/liga/test/rozpis-muzstva?club_id=8287"><span>STK Kriváň</span></a>
+      <a class="mtchr__score mtchr__home__score" href="/zapas/164135">18</a>
+      <div class="mtchrwo"><div class="mtchrwo__text">wo</div></div>
+      <a class="mtchr__score mtchr__away__score" href="/zapas/164135">0</a>
+      <a class="mtchr__away" href="/liga/test/rozpis-muzstva?club_id=8300"><span>STK Vyhne B</span></a>
+    </div>
+    <div class="mtchr row text-desc mtchr__win " data-match_id="164136">
+      <div class="mtchr__num">2.</div>
+      <span class="mtchr__round__date">20.9.2026 10:00 (Ned)</span>
+      <a class="mtchr__home" href="/liga/test/rozpis-muzstva?club_id=8288"><span>STO Brezno B</span></a>
+      <a class="mtchr__score mtchr__home__score" href="/zapas/164136">11</a>
+      <div class="mtchrwo"><div class="mtchrwo__text">wo</div></div>
+      <a class="mtchr__score mtchr__away__score" href="/zapas/164136">7</a>
+      <a class="mtchr__away" href="/liga/test/rozpis-muzstva?club_id=8299"><span>ŠKM Dudince A</span></a>
+    </div>`;
+  const matches = parseScheduleMatches(html);
+  assert.equal(matches.length, 2);
+  assert.deepEqual(matches.map(match => match.awayTeam), ['STK Vyhne B', 'ŠKM Dudince A']);
+  assert.equal(matches[0].isWalkover, true);
+  assert.equal(matches[0].isPlayed, true);
+  assert.equal(matches[0].homeScore, '18');
+  assert.equal(matches[0].awayScore, '0');
+  assert.equal(matches[0].awayClubId, '8300');
+  assert.equal(matches[1].isWalkover, false, 'the hidden mtchrwo label is not a WO result');
+  assert.equal(matches[1].awayTeam, 'ŠKM Dudince A');
 });
 
 test('walkover notation is limited to the tokens SSTZ and the rest of the app already use', () => {
