@@ -152,7 +152,9 @@ export function RecommendedTournaments() {
       sourceEventId: event.id,
       location: "",
       publicNote: "",
-      privateNote: event.url,
+      // Keep the application (prihláška) link with the planned tournament
+      // instead of dropping it after the calendar entry is written.
+      privateNote: [event.registrationUrl, event.url].filter(Boolean).join(" · "),
       visibility: "private",
       addEquipmentWear: false,
     });

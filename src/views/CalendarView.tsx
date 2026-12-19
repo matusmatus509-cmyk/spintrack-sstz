@@ -277,7 +277,16 @@ export const CalendarView: React.FC = () => {
                     minWidth: '70px',
                     textAlign: 'center'
                   }}>
-                    {m.isPlayed ? `${m.homeScore} : ${m.awayScore}` : 'VS'}
+                    {m.isPlayed
+                      ? (m.homeScore !== '' && m.awayScore !== ''
+                          ? `${m.homeScore} : ${m.awayScore}`
+                          : 'WO')
+                      : 'VS'}
+                    {m.isWalkover && (
+                      <div style={{ fontSize: '0.6rem', fontWeight: 800, letterSpacing: '0.04em', color: 'var(--accent-tt-amber, #f59e0b)' }}>
+                        KONTUMÁCIA
+                      </div>
+                    )}
                   </div>
 
                   <div style={{ flex: 1, textAlign: 'left' }}>
