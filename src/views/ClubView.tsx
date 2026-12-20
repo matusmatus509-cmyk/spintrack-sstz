@@ -27,6 +27,9 @@ import {
   MessageCircle,
   Trash2,
   Check,
+  Camera,
+  Save,
+  Pencil,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useCommunity } from "../context/CommunityContext";
@@ -55,7 +58,7 @@ import type {
 import "./ClubHub.css";
 
 const profileFields = "id,display_name,handle,club";
-type Section = "schedule" | "polls" | "chat" | "shared" | "members";
+type Section = "schedule" | "polls" | "chat" | "shared" | "members" | "leaderboard";
 type PostType = (typeof POST_TYPES)[number]["value"];
 const typeLabel: Record<string, string> = {
   tréning: "Tréning",
@@ -121,6 +124,9 @@ export function ClubView({
   const [withPoll, setWithPoll] = useState(true);
   const [activityId, setActivityId] = useState("");
   const [memberQuery, setMemberQuery] = useState("");
+  const [editingProfile, setEditingProfile] = useState(false);
+  const [profileDescription, setProfileDescription] = useState("");
+  const [profilePhoto, setProfilePhoto] = useState("");
 
   useEffect(() => {
     if (initialClubId) setSelected(initialClubId);
@@ -157,13 +163,13 @@ export function ClubView({
           .from("club_activities")
           .select(`*,author:profiles!owner_id(${profileFields})`)
           .eq("club_id", selected)
-          .eq("scheduled", section !== "shared");
+          .eq("scheduled", section !== "shared" && section !== "leaderboard");
         if (section === "schedule")
           postQuery = past
             ? postQuery.lt("activity_date", today)
             : postQuery.gte("activity_date", today);
         const [posts, codes, pollRows] = await Promise.all([
-          section === "schedule" || section === "shared"
+          section === "schedule" || section === "shared" || section === "leaderboard"
             ? postQuery
                 .order("activity_date", {
                   ascending: section === "schedule" && !past,
@@ -274,6 +280,14 @@ export function ClubView({
   const notImported = upcomingRows.filter(
     (row) => !importedIds.has(sharedImportId("club", row.id)),
   );
+  const playerStandings = Object.values(rows.filter((row) => !row.scheduled && (row.payload.matchResult === "WIN" || row.payload.matchResult === "LOSS")).reduce<Record<string, { id: string; name: string; played: number; wins: number; losses: number }>>((table, row) => {
+    const id = row.owner_id;
+    const standing = table[id] || (table[id] = { id, name: row.author?.display_name || "Hráč", played: 0, wins: 0, losses: 0 });
+    standing.played += 1;
+    if (row.payload.matchResult === "WIN") standing.wins += 1;
+    else if (row.payload.matchResult === "LOSS") standing.losses += 1;
+    return table;
+  }, {})).sort((a, b) => b.wins - a.wins || b.played - a.played || a.name.localeCompare(b.name, "sk"));
 
   const resetComposer = (type: PostType = postType) => {
     setTags([]);
@@ -446,6 +460,7 @@ export function ClubView({
     { id: "polls", label: "Ankety", Icon: BarChart3, count: openPolls },
     { id: "chat", label: "Chat", Icon: MessageCircle },
     { id: "shared", label: "Z denníka", Icon: Activity },
+    { id: "leaderboard", label: "Rebríček", Icon: Trophy },
     { id: "members", label: "Členovia", Icon: Users, count: roster.length },
   ];
 
@@ -993,6 +1008,40 @@ export function ClubView({
               <RefreshCw size={18} />
             </button>
           </header>
+          <section className="club-profile-card" aria-label="Profil klubu">
+            <div className="club-profile-cover">
+              {club.photo_url ? <img src={club.photo_url} alt={`Profilová fotka klubu ${club.name}`} /> : <span><ShieldCheck size={36} /></span>}
+            </div>
+            <div className="club-profile-copy">
+              <span className="social-eyebrow">PROFIL KLUBU</span>
+              {editingProfile ? (
+                <>
+                  <textarea aria-label="Popis klubu" maxLength={500} placeholder="Čím je váš klub výnimočný? Pridaj krátky popis…" value={profileDescription} onChange={(e) => setProfileDescription(e.target.value)} />
+                  <label className="club-photo-picker"><Camera size={16} /> {profilePhoto ? "Fotka vybraná" : "Pridať profilovú fotku"}<input type="file" accept="image/*" onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    if (!file.type.startsWith("image/") || file.size > 2_000_000) { setError("Vyber obrázok do 2 MB."); return; }
+                    const reader = new FileReader();
+                    reader.onload = () => setProfilePhoto(String(reader.result));
+                    reader.readAsDataURL(file);
+                  }} /></label>
+                  <div className="club-profile-actions">
+                    <button className="btn-primary" type="button" disabled={busy} onClick={() => void run(async () => {
+                      if (!supabase) throw new Error("Komunita nie je dostupná.");
+                      const result = await supabase.from("clubs").update({ description: profileDescription.trim(), photo_url: profilePhoto }).eq("id", club.id);
+                      check(result.error);
+                      setEditingProfile(false);
+                      await reload();
+                    }, "Profil klubu bol aktualizovaný.")}><Save size={15} /> Uložiť profil</button>
+                    <button className="btn-secondary" type="button" onClick={() => setEditingProfile(false)}>Zrušiť</button>
+                  </div>
+                </>
+              ) : (
+                <p>{club.description || "Pridajte krátky popis, aby ostatní členovia lepšie spoznali váš klub."}</p>
+              )}
+            </div>
+            {myRole === "owner" && !editingProfile && <button className="social-icon-button club-profile-edit" aria-label="Upraviť profil klubu" onClick={() => { setProfileDescription(club.description || ""); setProfilePhoto(club.photo_url || ""); setEditingProfile(true); }}><Pencil size={16} /></button>}
+          </section>
           <div className="club-stats" role="list" aria-label="Prehľad klubu">
             <span role="listitem"><CalendarDays size={15} /> {upcomingRows.length} nadchádzajúcich</span>
             <span role="listitem"><BarChart3 size={15} /> {openPolls} otvorených ankiet</span>
@@ -1031,6 +1080,13 @@ export function ClubView({
             </>
           )}
           {section === "shared" && shared}
+          {section === "leaderboard" && (
+            <section className="club-leaderboard">
+              <header><span className="club-leaderboard-icon"><Trophy size={22} /></span><div><span className="social-eyebrow">KLUBOVÁ SÚŤAŽ</span><h3>Rebríček hráčov</h3><p>Body sa počítajú z výhier v zápasoch zdieľaných s klubom.</p></div></header>
+              {loading ? <p role="status">Načítavam výsledky…</p> : playerStandings.length ? <ol>{playerStandings.map((player, index) => <li key={player.id}><span className="club-rank">{index + 1}</span><PlayerAvatar name={player.name} /><strong>{player.name}</strong><span className="club-record">{player.wins} výh. · {player.losses} preh.</span><b>{player.wins} <small>VÝHIER</small></b></li>)}</ol> : <div className="club-leaderboard-empty"><Trophy size={27} /><strong>Prvý zápas čaká na vás</strong><p>Zdieľajte výsledky zápasov z denníka a vytvorte klubový rebríček.</p><button type="button" className="btn-primary" onClick={() => setSection("shared")}>Zdieľať aktivitu</button></div>}
+              {!loading && playerStandings.length > 0 && <p className="club-leaderboard-footnote">Započítané zápasy: {playerStandings.reduce((total, player) => total + player.played, 0)} · Zdieľané iba v tomto klube</p>}
+            </section>
+          )}
           {section === "polls" && (
             <ClubPolls
               clubId={selected}

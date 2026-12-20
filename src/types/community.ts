@@ -58,7 +58,7 @@ export interface CalendarEntry {
   data: SharedActivityData & { authorName: string };
 }
 
-export interface Club { id: string; name: string; owner_id: string }
+export interface Club { id: string; name: string; owner_id: string; description?: string; photo_url?: string }
 export interface ClubMember {
   club_id: string; user_id: string; role: 'owner' | 'coach' | 'player'; profile: PlayerProfile;
 }
