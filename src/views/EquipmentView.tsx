@@ -1,4 +1,5 @@
 import { useDialog } from '../hooks/useDialog';
+import { EquipmentPhotoBox } from '../components/EquipmentPhotoBox';
 import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useApp } from '../context/AppContext';
@@ -275,6 +276,8 @@ export const EquipmentView: React.FC = () => {
                     </div>
                   </div>
 
+                  <EquipmentPhotoBox kind="racket" itemId={racket.id} primaryPhotoId={racket.photoId} />
+
                   {/* Components */}
                   <div style={{
                     background: 'var(--bg-card)',
@@ -412,6 +415,8 @@ export const EquipmentView: React.FC = () => {
                       <Trash2 size={16} />
                     </button>
                   </div>
+
+                  <EquipmentPhotoBox kind="rubber" itemId={rubber.id} primaryPhotoId={rubber.photoId} />
 
                   {/* Health Gauge Meter */}
                   <div style={{
@@ -555,6 +560,8 @@ export const EquipmentView: React.FC = () => {
                     <Trash2 size={16} />
                   </button>
                 </div>
+
+                <EquipmentPhotoBox kind="blade" itemId={b.id} primaryPhotoId={b.photoId} />
 
                 <div style={{
                   background: 'var(--bg-card)',

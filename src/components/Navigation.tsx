@@ -16,7 +16,14 @@ import {
   X,
   Plus,
   Search,
+  Bell,
+  Camera,
+  FileDown,
+  Moon,
 } from 'lucide-react';
+import { useApp } from '../context/AppContext';
+import { useTheme } from '../context/ThemeContext';
+import { buildReminderEntries } from '../utils/reminders';
 import { useDialog } from '../hooks/useDialog';
 
 export type NavTab =
@@ -31,7 +38,14 @@ export type NavTab =
   | 'calendar'
   | 'diary'
   | 'stats'
-  | 'tournaments';
+  | 'tournaments'
+  | 'leaderboard'
+  | 'goals'
+  | 'elo'
+  | 'photos'
+  | 'comparison'
+  | 'reminders'
+  | 'pdf';
 interface NavigationProps {
   currentTab: NavTab;
   onSelectTab: (tab: NavTab) => void;
@@ -83,6 +97,13 @@ export const NAV_TABS = [
     description: 'Rakety, drevá a poťahy',
   },
   { id: 'performance' as NavTab, label: 'Úspešnosť', icon: TrendingUp, description: 'Výsledky podľa sezón a líg' },
+  { id: 'leaderboard' as NavTab, label: 'Rebríček', icon: Trophy, description: 'Porovnanie hráčov a oficiálne body SSTZ' },
+  { id: 'goals' as NavTab, label: 'Ciele', icon: Target, description: 'Moje ciele (napr. 20 výhier za mesiac)' },
+  { id: 'elo' as NavTab, label: 'ELO systém', icon: TrendingUp, description: 'Orientačné hodnotenie hráča' },
+  { id: 'photos' as NavTab, label: 'Fotografie', icon: Camera, description: 'Fotografie výstroja a zápasov' },
+  { id: 'comparison' as NavTab, label: 'Porovnanie', icon: BarChart3, description: 'Výkonnosť medzi obdobiami' },
+  { id: 'reminders' as NavTab, label: 'Pripomienky', icon: Bell, description: 'Plánované tréningy a zápasy' },
+  { id: 'pdf' as NavTab, label: 'Export PDF', icon: FileDown, description: 'Vlastná štatistická karta' },
   { id: 'matches' as NavTab, label: 'Zápasy', icon: Trophy, description: 'Všetky dvojhry a štvorhry' },
   {
     id: 'stats' as NavTab,
@@ -99,6 +120,10 @@ export const Navigation: React.FC<NavigationProps> = ({
 }) => {
   const [isMoreOpen, setIsMoreOpen] = useState(false);
   const [query, setQuery] = useState('');
+  const { activities, teamSchedule, customReminders, reminderPrefs, reminderOverrides, dismissedReminders } = useApp();
+  const { preference, setPreference } = useTheme();
+  const dueCount = buildReminderEntries(activities, teamSchedule, customReminders, reminderPrefs, reminderOverrides)
+    .filter(e => e.enabled && !dismissedReminders.includes(e.key) && e.remindAtMs <= Date.now() && e.eventStartMs >= Date.now() - 60 * 60_000).length;
   const dialogRef = useDialog(isMoreOpen, () => setIsMoreOpen(false));
   const primaryTabs = ['dashboard', 'diary', 'calendar'].map(id => NAV_TABS.find(tab => tab.id === id)!);
   const moreTabs = NAV_TABS.filter(tab => !primaryTabs.includes(tab));
@@ -139,8 +164,13 @@ export const Navigation: React.FC<NavigationProps> = ({
           aria-haspopup="dialog"
           onClick={() => { setQuery(''); setIsMoreOpen(true); }}
         >
-          <span className="mobile-nav-icon">
+          <span className="mobile-nav-icon" style={{ position: 'relative' }}>
             <MoreHorizontal size={23} />
+            {dueCount > 0 && (
+              <span style={{ position: 'absolute', top: -6, right: -9, background: 'var(--accent-tt-red)', color: '#fff', fontSize: '0.62rem', fontWeight: 800, borderRadius: 999, padding: '1px 5px', lineHeight: 1.4 }} aria-label={`${dueCount} pripomienok čaká`}>
+                {dueCount > 9 ? '9+' : dueCount}
+              </span>
+            )}
           </span>
           <span>Viac</span>
         </button>
@@ -174,7 +204,36 @@ export const Navigation: React.FC<NavigationProps> = ({
                 </button>
               </div>
               <label className="nav-search"><Search size={18} /><span className="sr-only">Hľadať sekciu</span><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Nájsť sekciu…" /></label>
-              {visibleTabs.length === 0 && <p className="nav-search-empty">Žiadna sekcia sa nenašla.</p>}
+              {normalize('Tmavý režim Pohodlnejšie používanie tmavý svetlý režim dark light').includes(normalize(query)) && (
+                <div style={{ padding: '12px 14px', borderRadius: 16, border: '1px solid var(--border-subtle)', background: 'var(--bg-card)', marginBottom: 8, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                    <span className="more-menu-icon"><Moon size={21} /></span>
+                    <div>
+                      <strong style={{ color: 'var(--text-main)', display: 'block', fontSize: '0.92rem' }}>Tmavý režim</strong>
+                      <small style={{ color: 'var(--text-muted)', fontSize: '0.76rem' }}>Pohodlnejšie používanie pri slabom svetle</small>
+                    </div>
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }} role="group" aria-label="Nastavenie svetlého alebo tmavého režimu">
+                    {([['light', 'Svetlý'], ['dark', 'Tmavý'], ['system', 'Podľa systému']] as const).map(([val, lbl]) => (
+                      <button
+                        key={val}
+                        type="button"
+                        aria-pressed={preference === val}
+                        onClick={() => setPreference(val)}
+                        style={{
+                          padding: '8px 6px', borderRadius: 10, fontSize: '0.78rem', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit',
+                          border: preference === val ? '1px solid var(--action-primary)' : '1px solid var(--border-subtle)',
+                          background: preference === val ? 'var(--action-primary)' : 'var(--bg-secondary)',
+                          color: preference === val ? 'var(--on-primary)' : 'var(--text-main)',
+                        }}
+                      >
+                        {lbl}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {visibleTabs.length === 0 && !(normalize('Tmavý režim Pohodlnejšie používanie tmavý svetlý režim dark light').includes(normalize(query))) && <p className="nav-search-empty">Žiadna sekcia sa nenašla.</p>}
               {visibleTabs.map(({ id, label, icon: Icon, description }) => (
                 <button
                   key={id}

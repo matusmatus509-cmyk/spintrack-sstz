@@ -12,6 +12,7 @@ export interface Rubber {
   spin?: number; // 1-100, absent when not supplied
   control?: number; // 1-100, absent when not supplied
   hoursPlayed: number;
+  photoId?: string; // PhotoItem id from the private gallery
   maxRecommendedHours: number; // usually 60-90 hours before spin degradation
   dateInstalled: string; // YYYY-MM-DD
   notes?: string;
@@ -28,6 +29,7 @@ export interface Blade {
   speed?: number;
   control?: number;
   hoursPlayed: number;
+  photoId?: string;
   dateAcquired: string;
   notes?: string;
   isWishlist?: boolean;
@@ -43,6 +45,7 @@ export interface RacketSetup {
   totalHours: number;
   winCount: number;
   lossCount: number;
+  photoId?: string;
   gpiScore: number; // Gear Performance Index (0-100)
   dateCreated: string;
 }
@@ -151,6 +154,9 @@ export interface MatchRecord {
   matchType?: 'singles' | 'doubles';
   isPlayerHome?: boolean;
   isWalkover?: boolean;
+  photoId?: string;
+  /** Team-level fixture score (not one individual duel); excluded from personal ELO. */
+  isTeamResult?: boolean;
 }
 
 export type Handedness = 'right' | 'left' | 'unknown';
@@ -172,6 +178,10 @@ export interface OpponentProfile {
   notes: string; // scouting postrehy, čo na neho platí
   strengths?: string;
   weaknesses?: string;
+  /** stolnytenis.info league player ID (matches opponentId on SSTZ league duels). */
+  sstzLeagueId?: string;
+  /** sstz.sk registry player ID (used for official rankings and tournament pages). */
+  sstzRegistryId?: string;
   lastUpdated?: string;
 }
 

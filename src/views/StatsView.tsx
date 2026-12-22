@@ -14,6 +14,7 @@ import {
   Layers
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
+import { StatsHubBanner } from '../components/StatsHubBanner';
 
 export const StatsView: React.FC = () => {
   const {
@@ -61,6 +62,8 @@ export const StatsView: React.FC = () => {
     <div className="page-view stats-view animate-fade-in" style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
       
       <div className="page-header"><div><span className="eyebrow">KAŽDÝ KROK VPRED SA POČÍTA</span><h1>Tvoj progres</h1><p>Výsledky, herné hodiny a osobné míľniky.</p></div></div>
+
+      <StatsHubBanner />
 
       {/* Top XP & Level Banner */}
       <div className="glass-panel" style={{

@@ -21,6 +21,7 @@ import { useCommunity } from "../context/CommunityContext";
 import { formatDuration } from "../utils/formatDuration";
 import { communityError } from "../views/CommunityView";
 import { useApp } from "../context/AppContext";
+import { compressImageToDataUrl } from "../utils/photoStorage";
 import {
   ActivityRecord,
   ActivityCategory,
@@ -249,24 +250,13 @@ export const AddActivityModal: React.FC<AddActivityModalProps> = ({
     setCustomDrill("");
   };
   const uploadPhotos = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(event.target.files || []).filter((file) =>
-      file.type.startsWith("image/"),
-    );
-    const encoded = await Promise.all(
-      files.map(
-        (file) =>
-          new Promise<string>((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve(String(reader.result));
-            reader.onerror = reject;
-            reader.readAsDataURL(file);
-          }),
-      ),
-    ).catch(() => {
-      setError("Fotku sa nepodarilo načítať. Skús ju pridať znova.");
+    const files = Array.from(event.target.files || []).filter((file) => file.type.startsWith('image/'));
+    const encoded = await Promise.all(files.map((file) => compressImageToDataUrl(file, 1100, 0.75))).catch(() => {
+      setError('Fotku sa nepodarilo načítať. Skús ju pridať znova.');
       return [];
     });
-    setForm((prev) => ({ ...prev, photos: [...prev.photos, ...encoded] }));
+    if (encoded.length) setForm((prev) => ({ ...prev, photos: [...prev.photos, ...encoded] }));
+    event.target.value = '';
   };
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();

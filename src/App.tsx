@@ -5,7 +5,7 @@ import React, { useState, useEffect } from 'react';
 import type { ActivityCategory } from './types';
 import { AppProvider } from './context/AppContext';
 import { AppTopBar } from './components/AppTopBar';
-import { Navigation, NavTab } from './components/Navigation';
+import { Navigation, NavTab, NAV_TABS } from './components/Navigation';
 import { DashboardView } from './views/DashboardView';
 import { TournamentsView } from './views/TournamentsView';
 import { SstzHubView } from './views/SstzHubView';
@@ -15,6 +15,8 @@ import { CalendarView } from './views/CalendarView';
 import { DiaryView } from './views/DiaryView';
 import { MatchInsightsView } from './views/MatchInsightsView';
 import { StatsView } from './views/StatsView';
+const PlayerHubView = React.lazy(() => import('./views/PlayerHubView').then(m => ({ default: m.PlayerHubView })));
+import { isHubPanelTab, NAVIGATE_TAB_EVENT } from './utils/hubNavigation';
 import { SettingsModal } from './components/SettingsModal';
 import { SyncStatus } from './components/SyncStatus';
 import { AddActivityModal } from './components/AddActivityModal';
@@ -40,6 +42,14 @@ const AppContent: React.FC = () => {
   };
 
   useEffect(() => { if (community.recovering) setCurrentTab('community'); }, [community.recovering]);
+  useEffect(() => {
+    const handler = (event: Event) => {
+      const target = (event as CustomEvent<NavTab>).detail;
+      if (typeof target === 'string' && NAV_TABS.some(t => t.id === target)) selectTab(target);
+    };
+    window.addEventListener(NAVIGATE_TAB_EVENT, handler);
+    return () => window.removeEventListener(NAVIGATE_TAB_EVENT, handler);
+  }, []);
   return (
     <div className="app-shell" data-screen={currentTab}>
       <a className="skip-link" href="#main-content">Prejsť na obsah</a>
@@ -83,6 +93,7 @@ const AppContent: React.FC = () => {
 
           {currentTab === 'recaps' && <RecapsView />}
           {currentTab === 'stats' && <StatsView />}
+          {isHubPanelTab(currentTab) && <React.Suspense fallback={<p role="status">Načítavam progres hráča…</p>}><PlayerHubView key={currentTab} section={currentTab} onNavigate={selectTab} /></React.Suspense>}
           {currentTab === 'community' && <CommunityView onNavigate={selectTab} />}
         </main>
       </div>

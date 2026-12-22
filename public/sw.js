@@ -1,5 +1,5 @@
 // SpinTrack SSTZ PWA Service Worker
-const CACHE_NAME = 'spintrack-sstz-v28';
+const CACHE_NAME = 'spintrack-sstz-v29';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -76,6 +76,39 @@ self.addEventListener('fetch', (event) => {
       }).catch(() => cachedResponse);
 
       return cachedResponse || fetchPromise;
+    })
+  );
+});
+
+self.addEventListener('push', (event) => {
+  let title = 'SpinTrack pripomienka';
+  let options = { body: 'Máš naplánovanú aktivitu.', icon: '/icon-192.png', badge: '/icon-192.png', data: { url: '/' } };
+  if (event.data) {
+    try {
+      const payload = event.data.json();
+      if (payload.title) title = String(payload.title);
+      if (payload.body) options.body = String(payload.body);
+      if (payload.url) options.data = { url: String(payload.url) };
+    } catch {
+      const text = event.data.text();
+      if (text) options.body = text;
+    }
+  }
+  event.waitUntil(self.registration.showNotification(title, options));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetUrl = (event.notification.data && event.notification.data.url) || '/';
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientsArr) => {
+      for (const client of clientsArr) {
+        if (client.url.startsWith(self.location.origin) && 'focus' in client) {
+          return client.focus();
+        }
+      }
+      if (self.clients.openWindow) return self.clients.openWindow(targetUrl);
+      return undefined;
     })
   );
 });

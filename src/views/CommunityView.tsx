@@ -352,7 +352,15 @@ export function CommunityView({
     void connections.refresh();
   }, [account.requests, connections.refresh]);
   const { activities, updateActivity, exportData, importData } = useApp();
-  const [tab, setTab] = useState<CommunityTab>("feed");
+  const [tab, setTab] = useState<CommunityTab>(() => {
+    try {
+      if (sessionStorage.getItem('spintrack_open_community_tab') === 'clubs') {
+        sessionStorage.removeItem('spintrack_open_community_tab');
+        return 'clubs';
+      }
+    } catch { /* ignore storage */ }
+    return "feed";
+  });
   const navRef = useRef<HTMLElement>(null);
   const selectTab = (next: CommunityTab) => {
     setTab(next);

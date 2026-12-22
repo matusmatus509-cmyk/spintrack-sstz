@@ -1,4 +1,5 @@
 import { TrainingQuickActions } from '../components/TrainingQuickActions';
+import { HubQuickGrid } from '../components/HubQuickGrid';
 import React, { useMemo } from "react";
 import { useCommunity } from "../context/CommunityContext";
 import { useApp } from "../context/AppContext";
@@ -352,6 +353,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </button>
         </details>
       </div>
+
+      <HubQuickGrid onNavigate={onNavigate} />
 
       <section className="home-shortcuts" aria-label="Rýchly prístup">
         {[
