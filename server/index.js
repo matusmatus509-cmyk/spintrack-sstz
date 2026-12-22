@@ -16,6 +16,7 @@ import {
 } from './sstzScraper.js';
 import { loadSnapshot, listSnapshots } from './sstzStore.js';
 import { searchSstzTournamentPlayers, getSstzTournamentProfile } from './sstzTournaments.js';
+import { getOfficialPlayerRankings } from './sstzRankings.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -71,6 +72,19 @@ app.get('/api/sstz/tournaments/player/:id', async (req, res) => {
     res.json(await sstzGuard.load(`tournaments:${id}`, () => getSstzTournamentProfile(id)));
   } catch (err) {
     res.status(err.status === 404 ? 404 : 502).json({ error: err.message || 'Import turnajov SSTZ zlyhal.' });
+  }
+});
+
+// Official ranking table for a player from www.sstz.sk/hraci/{id}/rebricky (registry ID, NOT league ID).
+app.get('/api/sstz/player/:id/rankings', async (req, res) => {
+  const { id } = req.params;
+  if (!/^\d{1,10}$/.test(id)) return res.status(400).json({ error: 'Neplatné SSTZ registračné ID hráča.' });
+  try {
+    const data = await sstzGuard.load(`official-rankings:${id}`, () => getOfficialPlayerRankings(id));
+    res.set('Cache-Control', 'public, max-age=300');
+    res.json(data);
+  } catch (err) {
+    res.status(err.status === 400 ? 400 : err.status === 404 ? 404 : err.status === 429 ? 429 : 502).json({ error: err.message || 'Oficiálny rebríček sa z sstz.sk nepodarilo načítať.' });
   }
 });
 

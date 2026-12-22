@@ -88,6 +88,7 @@ export function replaceTournamentMatches<
     tacticsNote?: string;
     racketId?: string;
     sourceActivityId?: string;
+    photoId?: string;
   },
 >(existing: T[], incoming: T[]): T[] {
   const previous = new Map(
@@ -104,6 +105,7 @@ export function replaceTournamentMatches<
           tacticsNote: old.tacticsNote,
           racketId: old.racketId,
           sourceActivityId: old.sourceActivityId,
+          photoId: old.photoId || m.photoId,
         }
       : m;
   });

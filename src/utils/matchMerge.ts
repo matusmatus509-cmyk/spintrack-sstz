@@ -48,5 +48,6 @@ export function mergeMatchNotes(
     tacticsNote: join(manual.tacticsNote, imported.tacticsNote),
     racketId: manual.racketId || imported.racketId,
     sourceActivityId: manual.sourceActivityId || imported.sourceActivityId,
+    photoId: manual.photoId || imported.photoId,
   };
 }

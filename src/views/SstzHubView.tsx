@@ -1,3 +1,4 @@
+import { SstzHubLinks } from '../components/SstzHubLinks';
 import { SstzImportPanel } from '../components/SstzImportPanel';
 import { ImportHealth } from '../components/ImportHealth';
 import React, { Fragment, useState, useEffect } from 'react';
@@ -144,6 +145,7 @@ export const SstzHubView: React.FC = () => {
       </div>
       <SstzImportPanel />
       <ImportHealth />
+      <SstzHubLinks />
 
       {sstzError && (
         <div style={{

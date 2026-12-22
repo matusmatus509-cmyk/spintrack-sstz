@@ -5,6 +5,7 @@ import { buildRecaps, currentMonth, type Recap } from '../utils/recaps';
 import {loadSstzAccountImport, sstzNameKey, type SstzPlayerChoice} from '../utils/sstzAccountImport';
 import { mergeLocationHistory } from '../utils/locations';
 import { mergeCandidates, mergeMatchNotes, matchDay } from '../utils/matchMerge';
+import { deletePrivatePhoto } from '../utils/photoStorage';
 import { compareOccurrenceDesc, normalizeDiaryDate, occurrenceTime } from '../utils/diary';
 import { newActivityId } from '../utils/activityId';
 import React, { createContext, useContext, useState, useEffect, useRef, useMemo } from 'react';
@@ -27,6 +28,17 @@ import {
 import { parseTournamentImport, replaceTournamentMatches } from '../utils/tournamentImport';
 import { emptyAccountData } from '../utils/community';
 import { INITIAL_BADGES } from '../data/gearCatalog';
+import type {
+  PlayerGoal,
+  EloSettings,
+  ReminderPrefs,
+  ReminderOverride,
+  ReminderItem,
+  StatCardPreferences,
+  PhotoItem,
+  TrackedRival,
+} from '../types/hub';
+import { defaultCardPreferences, defaultEloSettings, defaultReminderPrefs } from '../utils/defaults';
 
 export type SyncKind = 'player' | 'schedule' | 'tournaments' | 'account';
 export interface SyncJob {
@@ -74,6 +86,7 @@ interface AppContextType {
   addMatch: (match: Omit<MatchRecord, 'id'>) => void;
   deleteMatch: (id: string) => void;
   updateMatchNotes: (matchId: string, notes: string, tacticsNote?: string) => void;
+  updateMatch: (matchId: string, updates: Partial<MatchRecord>) => void;
 
   // Doubles (Štvorhry)
   doublesMatches: DoublesMatchRecord[];
@@ -85,6 +98,7 @@ interface AppContextType {
   updateOpponent: (opponent: OpponentProfile) => void;
   getOpponent: (idOrName: string) => OpponentProfile | undefined;
 
+  ignoredMerges: string[];
   matchMergeCandidates: ReturnType<typeof mergeCandidates>;
   resolveMatchMerge: (manualId: string, importedId: string, merge: boolean) => void;
   syncJobs: Partial<Record<SyncKind, SyncJob>>;
@@ -100,7 +114,7 @@ interface AppContextType {
   syncSstzPlayer: (playerId: string, allSeasons?: boolean, showProgress?: boolean) => Promise<boolean>;
   syncTeamSchedule: (leagueSlug: string, clubId?: string, showProgress?: boolean) => Promise<boolean>;
   importAllSstzMatchesToDiary: () => number;
-  addScheduleMatchToMatches: (scheduleMatch: TeamScheduleMatch, result: 'WIN' | 'LOSS', score: string) => void;
+  addScheduleMatchToMatches: (scheduleMatch: TeamScheduleMatch, result: 'WIN' | 'LOSS', score: string, opponentName?: string) => void;
   disconnectSstz: () => void;
 
   // SSTZ tournaments use a separate player ID and never replace league matches.
@@ -113,6 +127,40 @@ interface AppContextType {
   badges: Badge[];
   totalPlayHours: number;
   overallWinRate: number;
+
+  // Progress hub (Goals, ELO, Photos, Reminders, Card, Leaderboard sharing)
+  goals: PlayerGoal[];
+  addGoal: (goal: Omit<PlayerGoal, 'id' | 'createdAt'>) => string;
+  updateGoal: (id: string, updates: Partial<PlayerGoal>) => void;
+  deleteGoal: (id: string) => void;
+  eloSettings: EloSettings;
+  updateEloSettings: (updates: Partial<EloSettings>) => void;
+  photos: PhotoItem[];
+  addPhoto: (photo: Omit<PhotoItem, 'id' | 'createdAt'>) => string;
+  updatePhoto: (id: string, updates: Partial<PhotoItem>) => void;
+  deletePhoto: (id: string) => void;
+  reminderPrefs: ReminderPrefs;
+  updateReminderPrefs: (updates: Partial<ReminderPrefs>) => void;
+  reminderOverrides: Record<string, ReminderOverride>;
+  setReminderOverride: (key: string, override: ReminderOverride | null) => void;
+  customReminders: ReminderItem[];
+  addCustomReminder: (item: Omit<ReminderItem, 'id' | 'createdAt'>) => string;
+  updateCustomReminder: (id: string, updates: Partial<ReminderItem>) => void;
+  deleteCustomReminder: (id: string) => void;
+  dismissedReminders: string[];
+  markRemindersDismissed: (keys: string[]) => void;
+  rivals: TrackedRival[];
+  addRival: (name: string, opponentId?: string) => void;
+  removeRival: (id: string) => void;
+  cardPreferences: StatCardPreferences;
+  updateCardPreferences: (updates: Partial<StatCardPreferences>) => void;
+  playerRegistryId: string;
+  setPlayerRegistryId: (id: string) => void;
+  leaderboardVisibility: 'private' | 'friends' | 'community';
+  setLeaderboardVisibility: (value: 'private' | 'friends' | 'community') => void;
+  leaderboardShareOfficial: boolean;
+  setLeaderboardShareOfficial: (value: boolean) => void;
+  planTrainingForGoal: (date: string, time?: string, durationMinutes?: number, note?: string) => string;
 
   localSaveError: boolean;
   // System
@@ -242,6 +290,41 @@ export const AppProvider: React.FC<{ children: React.ReactNode; storageKey?: str
 
   const [scheduleConnected, setScheduleConnected] = useState(Boolean(saved?.scheduleConnected ?? saved?.teamSchedule?.length));
 
+  const [goals, setGoals] = useState<PlayerGoal[]>(() => (Array.isArray(saved?.goals) ? saved.goals : []));
+  const [eloSettings, setEloSettings] = useState<EloSettings>(() => ({
+    ...defaultEloSettings,
+    ...(saved?.eloSettings || {}),
+    opponentSeeds: { ...((saved?.eloSettings && saved.eloSettings.opponentSeeds) || {}) },
+  }));
+  const [photos, setPhotos] = useState<PhotoItem[]>(() => (Array.isArray(saved?.photos) ? saved.photos : []));
+  const [reminderPrefs, setReminderPrefs] = useState<ReminderPrefs>(() => ({
+    ...defaultReminderPrefs,
+    ...(saved?.reminderPrefs || {}),
+  }));
+  const [reminderOverrides, setReminderOverrides] = useState<Record<string, ReminderOverride>>(() =>
+    saved?.reminderOverrides && typeof saved.reminderOverrides === 'object' ? saved.reminderOverrides : {},
+  );
+  const [customReminders, setCustomReminders] = useState<ReminderItem[]>(() =>
+    Array.isArray(saved?.customReminders) ? saved.customReminders : [],
+  );
+  const [dismissedReminders, setDismissedReminders] = useState<string[]>(() =>
+    Array.isArray(saved?.dismissedReminders) ? saved.dismissedReminders : [],
+  );
+  const [rivals, setRivals] = useState<TrackedRival[]>(() => (Array.isArray(saved?.rivals) ? saved.rivals : []));
+  const [cardPreferences, setCardPreferences] = useState<StatCardPreferences>(() => ({
+    ...defaultCardPreferences,
+    ...(saved?.cardPreferences || {}),
+  }));
+  const [playerRegistryId, setPlayerRegistryIdState] = useState<string>(() =>
+    saved?.playerRegistryId || saved?.tournamentProfile?.id || '',
+  );
+  const [leaderboardVisibility, setLeaderboardVisibility] = useState<'private' | 'friends' | 'community'>(() =>
+    ['private', 'friends', 'community'].includes(saved?.leaderboardVisibility) ? saved.leaderboardVisibility : 'private',
+  );
+  const [leaderboardShareOfficial, setLeaderboardShareOfficial] = useState<boolean>(() =>
+    Boolean(saved?.leaderboardShareOfficial),
+  );
+
   // Loading & error states
   const isSstzLoading = syncJobs.player?.state === 'loading' || syncJobs.schedule?.state === 'loading' || syncJobs.account?.state === 'loading';
   const [sstzError, setSstzError] = useState<string | null>(null);
@@ -292,6 +375,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode; storageKey?: str
       selectedClubId,
       scheduleConnected,
       badges,
+      goals,
+      eloSettings,
+      photos,
+      reminderPrefs,
+      reminderOverrides,
+      customReminders,
+      dismissedReminders,
+      rivals,
+      cardPreferences,
+      playerRegistryId,
+      leaderboardVisibility,
+      leaderboardShareOfficial,
       _updatedAt: new Date().toISOString()
     };
     try {
@@ -301,7 +396,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; storageKey?: str
       setLocalSaveError(true);
       console.warn('Failed to save state to localStorage:', e);
     }
-    onPersist?.(dataToSave);
+    onPersist?.({ ...dataToSave, photos: photos.map(p => p.storagePath ? { ...p, src: '' } : p) });
   }, [
     onPersist,
     storageKey,
@@ -325,7 +420,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode; storageKey?: str
     selectedLeagueSlug,
     selectedClubId,
     scheduleConnected,
-    badges
+    badges,
+    goals,
+    eloSettings,
+    photos,
+    reminderPrefs,
+    reminderOverrides,
+    customReminders,
+    dismissedReminders,
+    rivals,
+    cardPreferences,
+    playerRegistryId,
+    leaderboardVisibility,
+    leaderboardShareOfficial
   ]);
 
   // Active racket getter
@@ -524,6 +631,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode; storageKey?: str
     setDoublesMatches(prev => prev.filter(m => m.id !== id));
   };
 
+  const updateMatch = (matchId: string, updates: Partial<MatchRecord>) => {
+    setMatches(prev => prev.map(m => m.id === matchId ? { ...m, ...updates, id: matchId } : m));
+  };
+
   const updateMatchNotes = (matchId: string, notes: string, tacticsNote?: string) => {
     setMatches(prev => prev.map(m => {
       if (m.id === matchId) {
@@ -694,6 +805,44 @@ export const AppProvider: React.FC<{ children: React.ReactNode; storageKey?: str
     if (nextRacket && existing.racketId !== updated.racketId) {
       addHoursToActiveRacket(wearHours(updated), nextRacket);
     }
+    // Keep linked manual MatchRecord aligned with diary edits; never overwrite SSTZ results.
+    if (!updated.planned && ['priatelsky', 'liga', 'turnaj'].includes(updated.category)) {
+      setMatches(prev => prev.map(m => {
+        const isLinked = m.sourceActivityId === id || (updated.linkedMatchId && m.id === updated.linkedMatchId);
+        if (!isLinked || (m.source && m.source !== 'manual')) return m;
+        return {
+          ...m,
+          date: updated.date,
+          opponentName: updated.opponentName || m.opponentName,
+          result: updated.matchResult || m.result,
+          score: updated.matchScore || m.score,
+          racketId: updated.racketId || m.racketId,
+        };
+      }));
+      const alreadyHasMatch = matches.some(m => m.sourceActivityId === id || (updated.linkedMatchId && m.id === updated.linkedMatchId));
+      if (existing.planned && !alreadyHasMatch && updated.matchResult && updated.matchScore) {
+        addMatch({
+          sourceActivityId: id,
+          date: updated.date,
+          competition: updated.category === 'liga' ? updated.leagueName || 'Liga' : (updated.category === 'turnaj' ? updated.title || 'Turnaj' : 'Priateľský zápas'),
+          leagueName: updated.category === 'liga' ? updated.leagueName : undefined,
+          teamHome: updated.teamHome,
+          teamAway: updated.teamAway,
+          round: updated.round,
+          tournamentName: updated.category === 'turnaj' ? updated.title : undefined,
+          category: updated.eventCategory,
+          opponentName: updated.opponentName || 'Neznámy súper',
+          opponentId: updated.opponentId,
+          result: updated.matchResult,
+          score: updated.matchScore,
+          sets: [],
+          racketId: updated.racketId,
+          notes: updated.publicNote || '',
+          tacticsNote: updated.privateNote || '',
+          source: 'manual',
+        });
+      }
+    }
   };
 
   const deleteActivity = async (id: string) => {
@@ -784,7 +933,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode; storageKey?: str
         const previous = new Map((preserveLeagueNotes ? prev.filter(p => p.source === 'SSTZ') : []).map(p => [p.id, p]));
         const combined = [...importedMatches.map(match => {
           const old = previous.get(match.id);
-          return old ? { ...match, notes: old.notes, tacticsNote: old.tacticsNote, racketId: old.racketId, sourceActivityId: old.sourceActivityId } : match;
+          return old ? { ...match, notes: old.notes, tacticsNote: old.tacticsNote, racketId: old.racketId, sourceActivityId: old.sourceActivityId, photoId: old.photoId || match.photoId } : match;
         }), ...nonSstz];
         setOpponents(curOpp => extractOpponentsFromMatches(combined, curOpp));
         return combined;
@@ -1054,29 +1203,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode; storageKey?: str
     return matches.filter(m => m.source === 'SSTZ').length;
   };
 
-  const addScheduleMatchToMatches = (scheduleMatch: TeamScheduleMatch, result: 'WIN' | 'LOSS', score: string) => {
+  const addScheduleMatchToMatches = (scheduleMatch: TeamScheduleMatch, result: 'WIN' | 'LOSS', score: string, opponentName?: string) => {
+    const personalOpponent = opponentName?.trim();
+    const teamScore = scheduleMatch.homeScore !== '' && scheduleMatch.awayScore !== ''
+      ? `${scheduleMatch.homeScore}:${scheduleMatch.awayScore}`
+      : '';
     addMatch({
       date: scheduleMatch.dateTime || '',
       competition: 'SSTZ Liga',
+      leagueName: 'SSTZ Liga',
       round: scheduleMatch.round,
       teamHome: scheduleMatch.homeTeam,
       teamAway: scheduleMatch.awayTeam,
-      opponentName: `${scheduleMatch.awayTeam} (Tímový zápas)`,
+      opponentName: personalOpponent || `${scheduleMatch.homeTeam} vs ${scheduleMatch.awayTeam} (Tímový zápas)`,
       result,
-      // Keep SSTZ's own walkover result: the match stays a played result
-      // and is never silently dropped or replaced by a fabricated set score.
-      score: scheduleMatch.isWalkover
-        ? (scheduleMatch.homeScore !== '' && scheduleMatch.awayScore !== ''
-            ? `${scheduleMatch.homeScore}:${scheduleMatch.awayScore}`
-            : 'w.o.')
-        : score || (scheduleMatch.homeScore !== '' && scheduleMatch.awayScore !== ''
-            ? `${scheduleMatch.homeScore}:${scheduleMatch.awayScore}`
-            : ''),
+      // Team-level score is never presented as one individual duel's score.
+      score: scheduleMatch.isWalkover ? (teamScore || 'w.o.') : (personalOpponent ? score : score || ''),
       sets: [],
       racketId: activeRacketId,
       isWalkover: scheduleMatch.isWalkover,
-      notes: `Zaznamenaný ligový zápas: ${scheduleMatch.homeTeam} vs ${scheduleMatch.awayTeam}${scheduleMatch.isWalkover ? ' (kontumácia / WO)' : ''}`,
-      source: 'SSTZ'
+      isTeamResult: !personalOpponent,
+      notes: personalOpponent
+        ? `Tvoja osobná dvojhra v rámci stretnutia ${scheduleMatch.homeTeam} vs ${scheduleMatch.awayTeam}`
+        : `Výsledok celého družstva ${scheduleMatch.homeTeam} vs ${scheduleMatch.awayTeam} (nie osobná štatistika hráča)${scheduleMatch.isWalkover ? ' – kontumácia / WO' : ''}`,
+      // Manual entry from user input stays source 'manual' so SSTZ refresh never deletes it.
+      source: 'manual'
     });
   };
 
@@ -1112,8 +1263,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode; storageKey?: str
     );
   };
 
-  // Aggregate stats
-  const totalPlayHours = Math.round((activities.reduce((acc, a) => acc + (a.durationMinutes || 0) / 60, 0) + matches.length * 0.5) * 10) / 10;
+  // Aggregate stats (completed training/activity time only; planned hours do not count)
+  const totalPlayHours = Math.round((activities.filter(a => !a.planned).reduce((acc, a) => acc + (a.durationMinutes || 0) / 60, 0) + matches.length * 0.5) * 10) / 10;
   const overallWins = matches.filter(m => m.result === 'WIN').length;
   const overallWinRate = matches.length > 0 ? Math.round((overallWins / matches.length) * 100) : 0;
 
@@ -1142,6 +1293,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode; storageKey?: str
       selectedClubId,
       scheduleConnected,
       badges,
+      goals,
+      eloSettings,
+      photos,
+      reminderPrefs,
+      reminderOverrides,
+      customReminders,
+      dismissedReminders,
+      rivals,
+      cardPreferences,
+      playerRegistryId,
+      leaderboardVisibility,
+      leaderboardShareOfficial,
       exportedAt: new Date().toISOString()
     };
     return JSON.stringify(data, null, 2);
@@ -1172,6 +1335,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode; storageKey?: str
       if (data.selectedLeagueSlug) setSelectedLeagueSlug(data.selectedLeagueSlug);
       if (data.selectedClubId) setSelectedClubId(data.selectedClubId);
       if (data.badges) setBadges(data.badges);
+      if (data.goals !== undefined) setGoals(Array.isArray(data.goals) ? data.goals : []);
+      if (data.eloSettings !== undefined) setEloSettings({ ...defaultEloSettings, ...(data.eloSettings || {}), opponentSeeds: { ...(data.eloSettings?.opponentSeeds || {}) } });
+      if (data.photos !== undefined) setPhotos(Array.isArray(data.photos) ? data.photos : []);
+      if (data.reminderPrefs !== undefined) setReminderPrefs({ ...defaultReminderPrefs, ...(data.reminderPrefs || {}) });
+      if (data.reminderOverrides !== undefined) setReminderOverrides(data.reminderOverrides && typeof data.reminderOverrides === 'object' ? data.reminderOverrides : {});
+      if (data.customReminders !== undefined) setCustomReminders(Array.isArray(data.customReminders) ? data.customReminders : []);
+      if (data.dismissedReminders !== undefined) setDismissedReminders(Array.isArray(data.dismissedReminders) ? data.dismissedReminders : []);
+      if (data.rivals !== undefined) setRivals(Array.isArray(data.rivals) ? data.rivals : []);
+      if (data.cardPreferences !== undefined) setCardPreferences({ ...defaultCardPreferences, ...(data.cardPreferences || {}) });
+      if (data.playerRegistryId !== undefined) setPlayerRegistryIdState(String(data.playerRegistryId || ''));
+      if (data.leaderboardVisibility !== undefined) setLeaderboardVisibility(['private', 'friends', 'community'].includes(data.leaderboardVisibility) ? data.leaderboardVisibility : 'private');
+      if (data.leaderboardShareOfficial !== undefined) setLeaderboardShareOfficial(Boolean(data.leaderboardShareOfficial));
       return true;
     } catch (e) {
       console.error('Import failed:', e);
@@ -1197,9 +1372,128 @@ export const AppProvider: React.FC<{ children: React.ReactNode; storageKey?: str
   const orderedMatches = useMemo(() => [...matches].sort(compareOccurrenceDesc), [matches]);
   const orderedDoubles = useMemo(() => [...doublesMatches].sort(compareOccurrenceDesc), [doublesMatches]);
 
+  // Progress hub CRUD helpers
+  const addGoal = (goalData: Omit<PlayerGoal, 'id' | 'createdAt'>) => {
+    const id = `goal-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    setGoals(prev => [...prev, { ...goalData, id, createdAt: new Date().toISOString() }]);
+    return id;
+  };
+  const updateGoal = (id: string, updates: Partial<PlayerGoal>) => {
+    setGoals(prev => prev.map(g => g.id === id ? { ...g, ...updates, id } : g));
+  };
+  const deleteGoal = (id: string) => setGoals(prev => prev.filter(g => g.id !== id));
+  const updateEloSettings = (updates: Partial<EloSettings>) => {
+    setEloSettings(prev => ({ ...prev, ...updates }));
+  };
+  const addPhoto = (photoData: Omit<PhotoItem, 'id' | 'createdAt'>) => {
+    const id = `photo-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    setPhotos(prev => [{ ...photoData, id, createdAt: new Date().toISOString() }, ...prev.filter(p => p.id !== id)]);
+    return id;
+  };
+  const updatePhoto = (id: string, updates: Partial<PhotoItem>) => {
+    setPhotos(prev => prev.map(p => p.id === id ? { ...p, ...updates, id } : p));
+  };
+  const deletePhoto = (id: string) => {
+    const target = photos.find(p => p.id === id);
+    void deletePrivatePhoto(target?.storagePath);
+    setPhotos(prev => prev.filter(p => p.id !== id));
+    setRackets(prev => prev.some(r => r.photoId === id) ? prev.map(r => r.photoId === id ? { ...r, photoId: undefined } : r) : prev);
+    setBlades(prev => prev.some(b => b.photoId === id) ? prev.map(b => b.photoId === id ? { ...b, photoId: undefined } : b) : prev);
+    setRubbers(prev => prev.some(r => r.photoId === id) ? prev.map(r => r.photoId === id ? { ...r, photoId: undefined } : r) : prev);
+    setMatches(prev => prev.some(m => m.photoId === id) ? prev.map(m => m.photoId === id ? { ...m, photoId: undefined } : m) : prev);
+    if (target?.src) {
+      setActivities(prev => prev.map(a => (!target.activityId || a.id === target.activityId) && a.photos?.includes(target.src!) ? { ...a, photos: a.photos.filter(s => s !== target.src) } : a));
+    }
+  };
+  const updateReminderPrefs = (updates: Partial<ReminderPrefs>) => {
+    setReminderPrefs(prev => ({ ...prev, ...updates }));
+  };
+  const setReminderOverride = (key: string, override: ReminderOverride | null) => {
+    setReminderOverrides(prev => {
+      const next = { ...prev };
+      if (!override) delete next[key];
+      else next[key] = { ...next[key], ...override };
+      return next;
+    });
+  };
+  const addCustomReminder = (itemData: Omit<ReminderItem, 'id' | 'createdAt'>) => {
+    const id = `rem-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    setCustomReminders(prev => [...prev, { ...itemData, id, createdAt: new Date().toISOString() }]);
+    return id;
+  };
+  const updateCustomReminder = (id: string, updates: Partial<ReminderItem>) => {
+    setCustomReminders(prev => prev.map(r => r.id === id ? { ...r, ...updates, id } : r));
+  };
+  const deleteCustomReminder = (id: string) => setCustomReminders(prev => prev.filter(r => r.id !== id));
+  const markRemindersDismissed = (keys: string[]) => {
+    if (!keys.length) return;
+    setDismissedReminders(prev => [...new Set([...prev, ...keys])].slice(-1000));
+  };
+  const addRival = (name: string, opponentId?: string) => {
+    const clean = name.trim();
+    if (!clean) return;
+    setRivals(prev => prev.some(r => r.name.trim().toLowerCase() === clean.toLowerCase()) ? prev : [...prev, { id: `rival-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`, name: clean, opponentId, addedAt: new Date().toISOString() }]);
+  };
+  const removeRival = (id: string) => setRivals(prev => prev.filter(r => r.id !== id));
+  const updateCardPreferences = (updates: Partial<StatCardPreferences>) => {
+    setCardPreferences(prev => ({ ...prev, ...updates }));
+  };
+  const setPlayerRegistryId = (id: string) => {
+    const clean = String(id || '').trim();
+    if (clean === '' || /^\d{1,12}$/.test(clean)) setPlayerRegistryIdState(clean);
+  };
+  const planTrainingForGoal = (date: string, time?: string, durationMinutes?: number, note?: string): string => {
+    return addActivity({
+      category: 'tréning',
+      planned: true,
+      date,
+      startTime: time || '18:00',
+      durationMinutes: durationMinutes && durationMinutes > 0 ? durationMinutes : 60,
+      focusDrills: [],
+      title: 'Plánovaný tréning (cieľ)',
+      location: '',
+      visibility: 'private',
+      addEquipmentWear: false,
+      intensity: 3,
+      privateNote: note || 'Naplánované z hubu cieľov. Po tréningu potvrď „Absolvované“.',
+    });
+  };
+
   return (
     <AppContext.Provider
       value={{
+        goals,
+        addGoal,
+        updateGoal,
+        deleteGoal,
+        eloSettings,
+        updateEloSettings,
+        photos,
+        addPhoto,
+        updatePhoto,
+        deletePhoto,
+        reminderPrefs,
+        updateReminderPrefs,
+        reminderOverrides,
+        setReminderOverride,
+        customReminders,
+        addCustomReminder,
+        updateCustomReminder,
+        deleteCustomReminder,
+        dismissedReminders,
+        markRemindersDismissed,
+        rivals,
+        addRival,
+        removeRival,
+        cardPreferences,
+        updateCardPreferences,
+        playerRegistryId,
+        setPlayerRegistryId,
+        leaderboardVisibility,
+        setLeaderboardVisibility,
+        leaderboardShareOfficial,
+        setLeaderboardShareOfficial,
+        planTrainingForGoal,
         recaps,
         seenRecaps,
         markRecapsSeen,
@@ -1229,11 +1523,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode; storageKey?: str
         matches: orderedMatches,
         addMatch,
         deleteMatch,
+        updateMatch,
         updateMatchNotes,
         doublesMatches: orderedDoubles,
         addDoublesMatch,
         deleteDoublesMatch,
-        opponents,
+        ignoredMerges,
+      opponents,
         updateOpponent,
         getOpponent,
         sstzProfile,

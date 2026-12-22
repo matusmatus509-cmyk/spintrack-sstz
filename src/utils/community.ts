@@ -1,5 +1,6 @@
 import { mergeLocationHistory } from "./locations.ts";
 import { normalizeDiaryDate, occurrenceTime } from "./diary.ts";
+import { defaultCardPreferences, defaultEloSettings, defaultReminderPrefs } from "./defaults.ts";
 import type { ActivityRecord } from "../types/index";
 import type { SharedActivityData } from "../types/community";
 
@@ -68,6 +69,18 @@ export const emptyAccountData = () => ({
   selectedClubId: "",
   selectedLeagueSlug: "",
   scheduleConnected: false,
+  goals: [],
+  eloSettings: { ...defaultEloSettings, opponentSeeds: {} },
+  photos: [],
+  reminderPrefs: { ...defaultReminderPrefs },
+  reminderOverrides: {},
+  customReminders: [],
+  dismissedReminders: [],
+  rivals: [],
+  cardPreferences: { ...defaultCardPreferences },
+  playerRegistryId: "",
+  leaderboardVisibility: "private",
+  leaderboardShareOfficial: false,
 });
 
 export const LOCAL_DIARY_KEY = "spintrack_sstz_data_v1";
@@ -76,7 +89,7 @@ export function parseLocalDiary(raw: string): Record<string, any> {
   const data = JSON.parse(raw);
   if (!data || typeof data !== "object" || Array.isArray(data))
     throw new Error("Neplatná miestna záloha.");
-  for (const key of ["activities", "trainingSessions", "matches", "doublesMatches", "blades", "rubbers", "rackets", "opponents", "teamSchedule", "badges"]) {
+  for (const key of ["activities", "trainingSessions", "matches", "doublesMatches", "blades", "rubbers", "rackets", "opponents", "teamSchedule", "badges", "goals", "photos", "customReminders", "rivals"]) {
     if (data[key] !== undefined && (!Array.isArray(data[key]) || data[key].some(
       (row: any) => !row || typeof row !== "object" || typeof row.id !== "string" || !row.id,
     ))) throw new Error("Neplatná miestna záloha.");
@@ -150,6 +163,10 @@ export function mergeLocalData(
     "opponents",
     "teamSchedule",
     "badges",
+    "goals",
+    "photos",
+    "customReminders",
+    "rivals",
   ]) {
     const entries = new Map<string, any>();
     for (const row of key === "activities" ? localActivities(local) : Array.isArray(local[key]) ? local[key] : [])
@@ -158,7 +175,12 @@ export function mergeLocalData(
         key === "activities" ? { ...row, visibility: "private" } : { ...row },
       );
     for (const row of Array.isArray(current[key]) ? current[key] : [])
-      entries.set(row.id, { ...row });
+      entries.set(
+        row.id,
+        key === "photos" && !row.src && entries.get(row.id)?.src
+          ? { ...row, src: entries.get(row.id).src }
+          : { ...row },
+      );
     merged[key] = [...entries.values()];
   }
   for (const key of [
@@ -180,5 +202,23 @@ export function mergeLocalData(
     merged.selectedLeagueSlug = local.selectedLeagueSlug || current.selectedLeagueSlug;
   if (!(current.rackets || []).some((racket: any) => racket.id === current.activeRacketId))
     merged.activeRacketId = local.activeRacketId || current.activeRacketId;
+  // Local recovery restores personal settings over a fresh account's defaults,
+  // while leaving repeated runs idempotent because local is unchanged.
+  merged.eloSettings = {
+    ...defaultEloSettings,
+    ...(current.eloSettings || {}),
+    ...(local.eloSettings || {}),
+    opponentSeeds: { ...(current.eloSettings?.opponentSeeds || {}), ...(local.eloSettings?.opponentSeeds || {}) },
+  };
+  merged.reminderPrefs = { ...defaultReminderPrefs, ...(current.reminderPrefs || {}), ...(local.reminderPrefs || {}) };
+  merged.cardPreferences = { ...defaultCardPreferences, ...(current.cardPreferences || {}), ...(local.cardPreferences || {}) };
+  merged.reminderOverrides = { ...(local.reminderOverrides || {}), ...(current.reminderOverrides || {}) };
+  merged.dismissedReminders = [...new Set([
+    ...(Array.isArray(local.dismissedReminders) ? local.dismissedReminders : []),
+    ...(Array.isArray(current.dismissedReminders) ? current.dismissedReminders : []),
+  ])];
+  merged.playerRegistryId = local.playerRegistryId || current.playerRegistryId || "";
+  merged.leaderboardVisibility = current.leaderboardVisibility || local.leaderboardVisibility || "private";
+  merged.leaderboardShareOfficial = current.leaderboardShareOfficial !== undefined ? Boolean(current.leaderboardShareOfficial) : Boolean(local.leaderboardShareOfficial);
   return merged;
 }

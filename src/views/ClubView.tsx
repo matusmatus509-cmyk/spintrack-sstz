@@ -34,6 +34,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { useCommunity } from "../context/CommunityContext";
 import { useApp } from "../context/AppContext";
+import { navigateToAppTab } from "../utils/hubNavigation";
 import { supabase } from "../lib/supabase";
 import { publicActivity } from "../utils/community";
 import { calendarDate } from "../utils/calendar";
@@ -107,7 +108,15 @@ export function ClubView({
   const [revision, setRevision] = useState(0);
   const [limit, setLimit] = useState(30);
   const [past, setPast] = useState(false);
-  const [section, setSection] = useState<Section>("schedule");
+  const [section, setSection] = useState<Section>(() => {
+    try {
+      if (sessionStorage.getItem('spintrack_open_club_section') === 'leaderboard') {
+        sessionStorage.removeItem('spintrack_open_club_section');
+        return 'leaderboard';
+      }
+    } catch { /* ignore storage */ }
+    return "schedule";
+  });
   const locked = useRef(false);
   const composerRef = useRef<HTMLDetailsElement>(null);
   const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
@@ -1082,7 +1091,7 @@ export function ClubView({
           {section === "shared" && shared}
           {section === "leaderboard" && (
             <section className="club-leaderboard">
-              <header><span className="club-leaderboard-icon"><Trophy size={22} /></span><div><span className="social-eyebrow">KLUBOVÁ SÚŤAŽ</span><h3>Rebríček hráčov</h3><p>Body sa počítajú z výhier v zápasoch zdieľaných s klubom.</p></div></header>
+              <header><span className="club-leaderboard-icon"><Trophy size={22} /></span><div><span className="social-eyebrow">KLUBOVÁ SÚŤAŽ</span><h3>Rebríček hráčov</h3><p>Body sa počítajú z výhier v zápasoch zdieľaných s klubom.</p></div></header><div style={{ padding: '0 0 6px', display: 'flex', justifyContent: 'flex-end' }}><button type="button" className="text-button" onClick={() => navigateToAppTab('leaderboard')}><Trophy size={15} /> Porovnať sa aj so súpermi mimo klubu a oficiálnymi bodmi SSTZ</button></div>
               {loading ? <p role="status">Načítavam výsledky…</p> : playerStandings.length ? <ol>{playerStandings.map((player, index) => <li key={player.id}><span className="club-rank">{index + 1}</span><PlayerAvatar name={player.name} /><strong>{player.name}</strong><span className="club-record">{player.wins} výh. · {player.losses} preh.</span><b>{player.wins} <small>VÝHIER</small></b></li>)}</ol> : <div className="club-leaderboard-empty"><Trophy size={27} /><strong>Prvý zápas čaká na vás</strong><p>Zdieľajte výsledky zápasov z denníka a vytvorte klubový rebríček.</p><button type="button" className="btn-primary" onClick={() => setSection("shared")}>Zdieľať aktivitu</button></div>}
               {!loading && playerStandings.length > 0 && <p className="club-leaderboard-footnote">Započítané zápasy: {playerStandings.reduce((total, player) => total + player.played, 0)} · Zdieľané iba v tomto klube</p>}
             </section>

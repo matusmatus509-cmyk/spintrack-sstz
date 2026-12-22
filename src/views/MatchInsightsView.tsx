@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { ArrowLeft, Search, ChevronRight, RotateCcw } from "lucide-react";
+import { MatchPhotosInline } from "../components/MatchPhotosInline";
 import { useApp } from "../context/AppContext";
 import type { NavTab } from "../components/Navigation";
 import {
@@ -347,6 +348,7 @@ export function MatchInsightsView({
                 </div>
                 {match.isWalkover && <p>Kontumačný výsledok</p>}
                 {match.notes && <p>{match.notes}</p>}
+                <MatchPhotosInline match={{ id: match.id, date: match.date, source: match.source, eventUrl: match.eventUrl, opponentLabel: matchOpponent(match) }} onNavigate={onNavigate} />
               </div>
             </details>
           ))}
