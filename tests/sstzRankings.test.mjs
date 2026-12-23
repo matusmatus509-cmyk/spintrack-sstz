@@ -27,6 +27,7 @@ test('parses real-number ranking table rows and skips non-numeric / nav rows', (
   assert.equal(parsed.id, '80123');
   assert.equal(parsed.name, 'Očovan Matúš');
   assert.equal(parsed.birthYear, 2011);
+  assert.equal(parsed.birthDate, undefined, 'a birth year alone is not a complete birth date');
   assert.equal(parsed.clubName, 'STK ŠKO Štúrovo');
   const men = parsed.rankings.find((r) => r.category === 'Slovenský rebríček - Muži');
   assert.ok(men, 'Muži category present');
@@ -38,6 +39,16 @@ test('parses real-number ranking table rows and skips non-numeric / nav rows', (
   assert.equal(junior.points, 982);
   assert.ok(!parsed.rankings.some((r) => r.category.includes('Neohodnotený')));
   assert.ok(!parsed.rankings.some((r) => r.category === 'Ponuka'));
+});
+
+test('keeps a complete official birth date when SSTZ publishes one', () => {
+  const html = `<html><head><title>Ján Novák | SSTZ</title></head><body>
+    <p><span>Dátum narodenia:</span> 21.12.2011</p>
+    <h2>Rebríčky</h2>
+  </body></html>`;
+  const parsed = parseOfficialRankingsHtml(html, '123');
+  assert.equal(parsed.birthDate, '2011-12-21');
+  assert.equal(parsed.birthYear, 2011);
 });
 
 test('parses SSTZ card-header style blocks with span/p label-value markup', () => {

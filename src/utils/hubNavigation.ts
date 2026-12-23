@@ -3,7 +3,6 @@ import type { NavTab } from '../components/Navigation';
 export type HubPanelTab =
   | 'leaderboard'
   | 'goals'
-  | 'elo'
   | 'photos'
   | 'comparison'
   | 'reminders'
@@ -12,7 +11,6 @@ export type HubPanelTab =
 export const HUB_PANEL_TABS: HubPanelTab[] = [
   'leaderboard',
   'goals',
-  'elo',
   'photos',
   'comparison',
   'reminders',

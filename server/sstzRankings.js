@@ -67,22 +67,41 @@ function parsePoints(raw) {
   return Number.isFinite(n) && n >= 0 && n <= 10_000_000 ? n : null;
 }
 
+/** Parses only a complete, valid official birth date; a year alone is not enough for an exact age. */
+function parseOfficialBirthDate(value) {
+  const text = htmlToText(value).trim();
+  const iso = text.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  const sk = text.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/);
+  if (!iso && !sk) return null;
+  const year = Number(iso ? iso[1] : sk[3]);
+  const month = Number(iso ? iso[2] : sk[2]);
+  const day = Number(iso ? iso[3] : sk[1]);
+  if (year < 1000 || year > 9999) return null;
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) return null;
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
 function extractKeyValuePairs(html) {
   const pairs = [];
   // Pattern 1: <p><span>Label:</span> value</p>
   for (const m of html.matchAll(/<p\b[^>]*>\s*<span\b[^>]*>([^<]{1,80}):?\s*<\/span>([\s\S]*?)<\/p>/gi)) {
-    pairs.push({ label: norm(m[1]), rawLabel: htmlToText(m[1]).replace(/:$/, ''), value: htmlToText(m[2]) });
+    pairs.push({ label: norm(m[1]).replace(/:$/, ''), rawLabel: htmlToText(m[1]).replace(/:$/, ''), value: htmlToText(m[2]) });
   }
   // Pattern 2: <p>Label</p><p>Value</p>
   for (const m of html.matchAll(/<p\b[^>]*>([^<:]{1,80}):?<\/p>\s*<p\b[^>]*>([\s\S]*?)<\/p>/gi)) {
-    pairs.push({ label: norm(m[1]), rawLabel: htmlToText(m[1]), value: htmlToText(m[2]) });
+    pairs.push({ label: norm(m[1]).replace(/:$/, ''), rawLabel: htmlToText(m[1]), value: htmlToText(m[2]) });
   }
   // Pattern 3: <div ...>Label <span class="...g3__value...">Value</span></div> or dt/dd
   for (const m of html.matchAll(/<dt\b[^>]*>([\s\S]*?)<\/dt>\s*<dd\b[^>]*>([\s\S]*?)<\/dd>/gi)) {
-    pairs.push({ label: norm(m[1]), rawLabel: htmlToText(m[1]), value: htmlToText(m[2]) });
+    pairs.push({ label: norm(m[1]).replace(/:$/, ''), rawLabel: htmlToText(m[1]), value: htmlToText(m[2]) });
   }
   for (const m of html.matchAll(/<div\b[^>]*>([^<>]{2,60})\s*<span\b[^>]*class=["'][^"']*\bg3__value\b[^"']*["'][^>]*>([\s\S]*?)<\/span>\s*<\/div>/gi)) {
-    pairs.push({ label: norm(m[1]), rawLabel: htmlToText(m[1]), value: htmlToText(m[2]) });
+    pairs.push({ label: norm(m[1]).replace(/:$/, ''), rawLabel: htmlToText(m[1]), value: htmlToText(m[2]) });
   }
   return pairs;
 }
@@ -192,8 +211,16 @@ export function parseOfficialRankingsHtml(html, playerId = '') {
   // Birth year / club hints when present in the page's info block.
   const globalPairs = extractKeyValuePairs(clean);
   const by = globalPairs.find((p) => p.label === 'rok narodenia');
+  const birthDatePair = globalPairs.find(
+    (p) => p.label === 'datum narodenia' || p.label === 'dat narodenia',
+  );
+  const birthDate = birthDatePair ? parseOfficialBirthDate(birthDatePair.value) : null;
   const clubPair = globalPairs.find((p) => p.label === 'aktualny klub' || p.label === 'klub');
-  const birthYear = by && /^\d{4}$/.test(by.value) ? Number(by.value) : null;
+  const birthYear = birthDate
+    ? Number(birthDate.slice(0, 4))
+    : by && /^\d{4}$/.test(by.value)
+      ? Number(by.value)
+      : null;
   const clubName = clubPair ? clubPair.value : undefined;
 
   const found = [];
@@ -263,6 +290,7 @@ export function parseOfficialRankingsHtml(html, playerId = '') {
     name: name || 'Hráč SSTZ',
     ...(clubName ? { clubName } : {}),
     birthYear,
+    ...(birthDate ? { birthDate } : {}),
     rankings,
   };
 }

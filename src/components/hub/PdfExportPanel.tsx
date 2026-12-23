@@ -290,7 +290,7 @@ export const PdfExportPanel: React.FC<{
       </section>
 
       <div className="hub-muted-text hub-small-note">
-        Chceš mať na PDF aj oficiálne body z rebríčka SSTZ? Načítaj ich v karte nižšie (alebo v sekcii ELO) a zaškrtni „Štatistika a kariéra SSTZ“. Do karty vložíme oficiálne body výhradne poživo načítané z oficiálneho webu sstz.sk.
+        Chceš mať na PDF aj oficiálne body z rebríčka SSTZ? Načítaj ich v karte nižšie a zaškrtni „Štatistika a kariéra SSTZ“. Do karty vložíme oficiálne body výhradne poživo načítané z oficiálneho webu sstz.sk.
       </div>
 
       <OfficialSstzRankingCard

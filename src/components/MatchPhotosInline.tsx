@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Camera, ExternalLink, TrendingUp, Users } from 'lucide-react';
+import { Camera, ExternalLink, Users } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import type { PhotoItem } from '../types/hub';
 import type { NavTab } from './Navigation';
@@ -56,15 +56,6 @@ export const MatchPhotosInline: React.FC<Props> = ({ match, onNavigate }) => {
                 title="Bilancia, štatistiky a postrehy k súperovi"
               >
                 <Users size={13} /> Súper
-              </button>
-              <button
-                type="button"
-                className="btn-secondary"
-                style={{ fontSize: '0.75rem', padding: '5px 9px' }}
-                onClick={() => onNavigate('elo')}
-                title="Orientačné ELO SpinTrack (nie oficiálny rebríček SSTZ)"
-              >
-                <TrendingUp size={13} /> ELO
               </button>
             </>
           )}

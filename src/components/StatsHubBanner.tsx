@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
-import { FileDown, Trophy, Target, TrendingUp, BarChart3, Camera, Bell } from 'lucide-react';
+import { FileDown, Trophy, Target, UserCheck, BarChart3, Camera, Bell } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useCommunity } from '../context/CommunityContext';
 import { collectPlayedSingles } from '../utils/performance';
 import { buildPlayerCardData } from '../utils/playerCard';
 import { loadPhotoAsJpegDataUrl } from '../utils/photoStorage';
 import { navigateToAppTab } from '../utils/hubNavigation';
-import type { HubPanelTab } from '../utils/hubNavigation';
+import type { NavTab } from './Navigation';
 
 export const StatsHubBanner: React.FC = () => {
   const {
@@ -62,10 +62,10 @@ export const StatsHubBanner: React.FC = () => {
     }
   };
 
-  const links: [HubPanelTab, string, typeof Trophy][] = [
+  const links: [NavTab, string, typeof Trophy][] = [
     ['leaderboard', 'Rebríček', Trophy],
     ['goals', 'Ciele', Target],
-    ['elo', 'ELO systém', TrendingUp],
+    ['opponents', 'Overiť súpera', UserCheck],
     ['comparison', 'Porovnanie', BarChart3],
     ['photos', 'Fotografie', Camera],
     ['reminders', 'Pripomienky', Bell],
@@ -77,7 +77,7 @@ export const StatsHubBanner: React.FC = () => {
         <div>
           <strong style={{ fontSize: '1.02rem' }}>Štatistická karta PDF a prepojené štatistiky</strong>
           <p style={{ margin: '4px 0 0', color: 'var(--text-muted)', fontSize: '0.84rem' }}>
-            Vygeneruj prehľadnú kartu pre súperov a koučov alebo skoč priamo do cieľov, ELO či porovnania období.
+            Vygeneruj prehľadnú kartu pre súperov a koučov alebo skoč priamo do cieľov, overenia súpera či porovnania období.
           </p>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>

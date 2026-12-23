@@ -1,5 +1,5 @@
 import React from 'react';
-import { Trophy, Target, TrendingUp, Camera, BarChart3, Bell, FileDown, Moon, Sun } from 'lucide-react';
+import { Trophy, Target, UserCheck, Camera, BarChart3, Bell, FileDown, Moon, Sun } from 'lucide-react';
 import type { NavTab } from './Navigation';
 import { useTheme } from '../context/ThemeContext';
 
@@ -10,7 +10,7 @@ export const HubQuickGrid: React.FC<{ onNavigate: (tab: NavTab) => void }> = ({ 
   const items = [
     { tab: 'leaderboard' as NavTab, Icon: Trophy, title: 'Rebríček', desc: 'Porovnávanie hráčov' },
     { tab: 'goals' as NavTab, Icon: Target, title: 'Ciele', desc: 'Napr. 20 výhier za mesiac' },
-    { tab: 'elo' as NavTab, Icon: TrendingUp, title: 'ELO systém', desc: 'Orientačné hodnotenie hráča' },
+    { tab: 'opponents' as NavTab, Icon: UserCheck, title: 'Overiť súpera', desc: 'Rebríčky, ligy a posledné zápasy SSTZ' },
     { tab: 'photos' as NavTab, Icon: Camera, title: 'Fotografie', desc: 'Fotky výstroja a zápasov' },
     { tab: 'comparison' as NavTab, Icon: BarChart3, title: 'Porovnanie', desc: 'Výkonnosť medzi obdobiami' },
     { tab: 'reminders' as NavTab, Icon: Bell, title: 'Pripomienky', desc: 'Plánované tréningy' },
