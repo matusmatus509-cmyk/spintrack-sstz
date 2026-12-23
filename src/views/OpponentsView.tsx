@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import { useApp } from '../context/AppContext';
 import { SetBreakdown } from '../components/SetBreakdown';
 import { SstzMatchHistory } from '../components/SstzMatchHistory';
+import { SstzOpponentLookup } from '../components/SstzOpponentLookup';
 import {
   Users,
   Search,
@@ -371,6 +372,8 @@ export const OpponentsView: React.FC = () => {
           </button>
         </div>
       </div>
+
+      <SstzOpponentLookup />
 
       {mainMode === 'history' && <SstzMatchHistory />}
 

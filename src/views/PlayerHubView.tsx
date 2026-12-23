@@ -1,11 +1,10 @@
 import React from 'react';
-import { Trophy, Target, TrendingUp, Camera, BarChart3, Bell, FileDown, Moon, Sun } from 'lucide-react';
+import { Trophy, Target, Camera, BarChart3, Bell, FileDown, Moon, Sun } from 'lucide-react';
 import type { NavTab } from '../components/Navigation';
 import { useTheme } from '../context/ThemeContext';
 import type { HubPanelTab } from '../utils/hubNavigation';
 import { LeaderboardPanel } from '../components/hub/LeaderboardPanel';
 import { GoalsPanel } from '../components/hub/GoalsPanel';
-import { EloPanel } from '../components/hub/EloPanel';
 import { PhotosPanel } from '../components/hub/PhotosPanel';
 import { ComparisonPanel } from '../components/hub/ComparisonPanel';
 import { RemindersPanel } from '../components/hub/RemindersPanel';
@@ -15,7 +14,6 @@ import './PlayerHub.css';
 const SUB_NAV: { tab: HubPanelTab; label: string; Icon: typeof Trophy }[] = [
   { tab: 'leaderboard', label: 'Rebríček', Icon: Trophy },
   { tab: 'goals', label: 'Ciele', Icon: Target },
-  { tab: 'elo', label: 'ELO', Icon: TrendingUp },
   { tab: 'photos', label: 'Fotografie', Icon: Camera },
   { tab: 'comparison', label: 'Porovnanie', Icon: BarChart3 },
   { tab: 'reminders', label: 'Pripomienky', Icon: Bell },
@@ -75,7 +73,6 @@ export const PlayerHubView: React.FC<{
           }} />
         )}
         {section === 'goals' && <GoalsPanel />}
-        {section === 'elo' && <EloPanel />}
         {section === 'photos' && (
           <PhotosPanel onNavigate={(tab) => onNavigate(tab as NavTab)} />
         )}

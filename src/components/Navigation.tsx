@@ -41,7 +41,6 @@ export type NavTab =
   | 'tournaments'
   | 'leaderboard'
   | 'goals'
-  | 'elo'
   | 'photos'
   | 'comparison'
   | 'reminders'
@@ -99,7 +98,6 @@ export const NAV_TABS = [
   { id: 'performance' as NavTab, label: 'Úspešnosť', icon: TrendingUp, description: 'Výsledky podľa sezón a líg' },
   { id: 'leaderboard' as NavTab, label: 'Rebríček', icon: Trophy, description: 'Porovnanie hráčov a oficiálne body SSTZ' },
   { id: 'goals' as NavTab, label: 'Ciele', icon: Target, description: 'Moje ciele (napr. 20 výhier za mesiac)' },
-  { id: 'elo' as NavTab, label: 'ELO systém', icon: TrendingUp, description: 'Orientačné hodnotenie hráča' },
   { id: 'photos' as NavTab, label: 'Fotografie', icon: Camera, description: 'Fotografie výstroja a zápasov' },
   { id: 'comparison' as NavTab, label: 'Porovnanie', icon: BarChart3, description: 'Výkonnosť medzi obdobiami' },
   { id: 'reminders' as NavTab, label: 'Pripomienky', icon: Bell, description: 'Plánované tréningy a zápasy' },

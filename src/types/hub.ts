@@ -115,6 +115,8 @@ export interface PlayerSstzRankingsData {
   name: string;
   clubName?: string;
   birthYear?: number | null;
+  /** Complete official birth date, when SSTZ publishes one. */
+  birthDate?: string | null;
   rankings: OfficialRankingItem[];
   rankingsUrl: string;
   profileUrl: string;
